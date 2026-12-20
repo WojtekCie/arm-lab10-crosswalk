@@ -1,0 +1,50 @@
+<svg viewBox="0 0 1000 420" xmlns="http://www.w3.org/2000/svg" font-family="Liberation Sans, Arial, sans-serif">
+  <defs>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d8a4a"/></marker>
+    <marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c98a12"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c43c3c"/></marker>
+    <marker id="w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#fff"/></marker>
+  </defs>
+  <style>
+    .t{font-size:16px;font-weight:bold}
+    .s{font-size:13px;fill:#1b1f24}
+    .w{font-size:13px;fill:#fff}
+  </style>
+  <!-- skala 40 px/m, środek jezdni y=200, przejście x=520 -->
+  <rect width="1000" height="420" fill="#d9dde3"/>
+  <rect x="0" y="60" width="1000" height="280" fill="#4a5260"/>
+  <g fill="#eef1f5">
+    <rect x="440" y="70" width="160" height="20"/><rect x="440" y="110" width="160" height="20"/>
+    <rect x="440" y="150" width="160" height="20"/><rect x="440" y="190" width="160" height="20"/>
+    <rect x="440" y="230" width="160" height="20"/><rect x="440" y="270" width="160" height="20"/>
+    <rect x="440" y="310" width="160" height="20"/>
+    <rect x="304" y="200" width="14" height="140"/><rect x="722" y="60" width="14" height="140"/>
+  </g>
+  <g stroke="#eef1f5" stroke-width="3" stroke-dasharray="26 22"><path d="M0,200 H300"/><path d="M740,200 H1000"/></g>
+  <rect x="440" y="193" width="160" height="14" fill="#f6c445" opacity=".9"/>
+  <text class="s" x="612" y="196" style="fill:#f6c445;font-weight:bold">azyl: y = 0</text>
+
+  <!-- auta -->
+  <rect x="60" y="231" width="180" height="78" rx="14" fill="#e0533d"/>
+  <text class="w" x="150" y="266" text-anchor="middle" style="font-weight:bold">nie hamuje</text>
+  <text class="w" x="150" y="285" text-anchor="middle">zajmie pas od t₁ do t₂</text>
+  <path d="M244,270 H424" stroke="#fff" stroke-width="3" fill="none" marker-end="url(#w)"/>
+  <rect x="756" y="91" width="180" height="78" rx="14" fill="#6b7789"/>
+  <text class="w" x="846" y="126" text-anchor="middle" style="font-weight:bold">łagodnie hamuje</text>
+  <text class="w" x="846" y="145" text-anchor="middle">stanie przed linią</text>
+
+  <!-- robot i trzy możliwości -->
+  <rect x="547" y="352" width="26" height="29" rx="5" fill="#1f5fa8"/>
+  <path d="M568,350 V44" stroke="#1d8a4a" stroke-width="5" fill="none" marker-end="url(#g)"/>
+  <path d="M552,350 V214" stroke="#c98a12" stroke-width="5" fill="none" marker-end="url(#o)"/>
+  <path d="M536,300 V366" stroke="#c43c3c" stroke-width="5" fill="none" marker-end="url(#r)"/>
+  <text class="t" x="584" y="38" style="fill:#1d8a4a">1. PRZEJEDŹ</text>
+  <text class="s" x="694" y="38">robot nigdy nie jest w pasie razem z autem</text>
+  <text class="t" x="612" y="234" style="fill:#f6c445">2. AZYL</text>
+  <text class="w" x="682" y="234">pierwszy pas wolny, drugi za chwilę zajęty</text>
+  <text class="t" x="300" y="386" text-anchor="start" style="fill:#c43c3c">3. WYCOFAJ SIĘ</text>
+  <text class="s" x="300" y="405">nie zdążę przed autem ani do azylu</text>
+  <text class="s" x="586" y="372">robot, tor x = 1,0 m</text>
+  <text class="w" x="12" y="334">pas 1 (auta w prawo)</text>
+  <text class="w" x="988" y="78" text-anchor="end">pas 2 (auta w lewo)</text>
+</svg>

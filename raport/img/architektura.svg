@@ -1,0 +1,83 @@
+<svg viewBox="0 0 1000 452" xmlns="http://www.w3.org/2000/svg" font-family="Liberation Sans, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#44546a"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f5fa8"/></marker>
+  </defs>
+  <style>
+    .sim{fill:#f4f6f9;stroke:#8a97a8;stroke-width:1.3}
+    .own{fill:#e3eefb;stroke:#1f5fa8;stroke-width:1.8}
+    .lib{fill:#fff;stroke:#44546a;stroke-width:1.4}
+    .ev{fill:#fff8e8;stroke:#c98a12;stroke-width:1.4;stroke-dasharray:6 4}
+    .t{font-size:16px;font-weight:bold;fill:#1b1f24}
+    .s{font-size:12.6px;fill:#44546a}
+    .l{font-size:12.4px;fill:#1b1f24;font-family:"DejaVu Sans Mono",monospace}
+    .ln{fill:none;stroke:#44546a;stroke-width:1.5;marker-end:url(#a)}
+    .lb{fill:none;stroke:#1f5fa8;stroke-width:2;marker-end:url(#b)}
+    .le{fill:none;stroke:#c98a12;stroke-width:1.4;stroke-dasharray:6 4}
+  </style>
+  <rect width="1000" height="452" fill="#fff"/>
+
+  <rect class="sim" x="10" y="62" width="150" height="300" rx="8"/>
+  <text class="t" x="85" y="88" text-anchor="middle">Robot</text>
+  <text class="s" x="85" y="106" text-anchor="middle">(Gazebo + ros_gz)</text>
+  <text class="s" x="85" y="136" text-anchor="middle">koła 30 Hz, IMU 100 Hz</text>
+  <text class="s" x="85" y="222" text-anchor="middle">kamera 640×480</text>
+  <text class="s" x="85" y="238" text-anchor="middle">15 Hz</text>
+  <text class="s" x="85" y="322" text-anchor="middle">lidar 16×900</text>
+  <text class="s" x="85" y="338" text-anchor="middle">10 Hz, 30 m</text>
+
+  <rect class="lib" x="330" y="92" width="200" height="62" rx="8"/>
+  <text class="t" x="430" y="117" text-anchor="middle">ekf_node</text>
+  <text class="s" x="430" y="138" text-anchor="middle">robot_localization (gotowy)</text>
+
+  <rect class="own" x="330" y="196" width="200" height="66" rx="8"/>
+  <text class="t" x="430" y="221" text-anchor="middle">traffic_light_node</text>
+  <text class="s" x="430" y="239" text-anchor="middle">wycinek z mapy, HSV,</text>
+  <text class="s" x="430" y="254" text-anchor="middle">automat czasowy</text>
+
+  <rect class="own" x="330" y="296" width="200" height="66" rx="8"/>
+  <text class="t" x="430" y="321" text-anchor="middle">object_tracker_node</text>
+  <text class="s" x="430" y="339" text-anchor="middle">klastry, filtry Kalmana,</text>
+  <text class="s" x="430" y="354" text-anchor="middle">zasięg widoczności</text>
+
+  <rect class="own" x="740" y="150" width="236" height="178" rx="8"/>
+  <text class="t" x="858" y="178" text-anchor="middle">crossing_server</text>
+  <text class="s" x="858" y="202" text-anchor="middle">automat stanów</text>
+  <text class="s" x="858" y="222" text-anchor="middle">pasy: jedź / azyl / wycofaj się</text>
+  <text class="s" x="858" y="242" text-anchor="middle">piesi: przewidywanie ruchu</text>
+  <text class="s" x="858" y="262" text-anchor="middle">sterowanie 30 Hz</text>
+  <text class="s" x="858" y="292" text-anchor="middle">serwer akcji</text>
+  <text class="l" x="858" y="312" text-anchor="middle">/cross_street</text>
+
+  <rect class="own" x="740" y="384" width="236" height="46" rx="8"/>
+  <text class="t" x="858" y="404" text-anchor="middle">cross_client</text>
+  <text class="s" x="858" y="421" text-anchor="middle">cel z /crosswalk/goal</text>
+
+  <rect class="ev" x="330" y="384" width="200" height="46" rx="8"/>
+  <text class="t" x="430" y="404" text-anchor="middle">evaluator</text>
+  <text class="s" x="430" y="421" text-anchor="middle">osobna paczka, tylko pomiar</text>
+
+  <path class="ln" d="M160,124 H328"/>
+  <text class="l" x="172" y="117">/odom  /imu</text>
+  <path class="ln" d="M160,229 H328"/>
+  <text class="l" x="172" y="222">/camera/image_raw</text>
+  <path class="ln" d="M160,329 H328"/>
+  <text class="l" x="172" y="322">/lidar/points</text>
+
+  <path class="lb" d="M530,123 H640 V180 H738"/>
+  <text class="l" x="540" y="116">/odometry/filtered</text>
+  <path class="lb" d="M588,123 V214 H532"/>
+  <path class="lb" d="M588,214 V314 H532"/>
+  <path class="lb" d="M530,240 H738"/>
+  <text class="l" x="600" y="233">/traffic_light</text>
+  <path class="lb" d="M530,342 H660 V290 H738"/>
+  <text class="l" x="604" y="357">/scene</text>
+
+  <path class="lb" d="M858,150 V30 H85 V60"/>
+  <text class="l" x="440" y="23">/cmd_vel</text>
+  <path class="lb" d="M858,384 V330"/>
+  <text class="s" x="866" y="362">cel, postęp, wynik</text>
+
+  <path class="le" d="M85,362 V407 H328" marker-end="url(#a)"/>
+  <text class="l" x="98" y="400">/debug/crosswalk/…</text>
+</svg>

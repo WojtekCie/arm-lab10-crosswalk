@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Lab 10 – Robot kurierski na przejściu dla pieszych</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm 13mm 14mm; }
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#d3d9e1; --accent:#1f5fa8; --bg2:#f2f5f9; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background:#fff; color:var(--ink); }
+  body { font-family: "Liberation Sans", Arial, sans-serif; font-size: 9.7pt; line-height: 1.4; }
+  h1 { font-size: 19pt; line-height: 1.15; margin: 0 0 1.2mm; color: var(--accent); }
+  .sub { color: var(--muted); font-size: 9pt; margin-bottom: 3mm; }
+  h2 { font-size: 13pt; margin: 5.5mm 0 1.6mm; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: .8mm; break-after: avoid; }
+  h3 { font-size: 10.4pt; margin: 3.2mm 0 .8mm; break-after: avoid; }
+  p { margin: 0 0 1.8mm; }
+  ol, ul { margin: 0 0 2mm; padding-left: 5.5mm; }
+  li { margin: 0 0 .9mm; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.1pt; }
+  a { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 8.8pt; margin: 1.2mm 0 2.5mm; }
+  th, td { border-bottom: .6px solid var(--line); padding: 1mm 1.6mm; vertical-align: top; text-align: left; }
+  th { background: var(--bg2); border-bottom: 1px solid #b9c3cf; }
+  tr { break-inside: avoid; }
+  .num td:nth-child(n+2), .num th:nth-child(n+2) { text-align: right; }
+  figure { margin: 2mm 0 3mm; break-inside: avoid; }
+  figure img { width: 100%; display: block; }
+  figcaption { color: var(--muted); font-size: 8.5pt; margin-top: 1mm; }
+  .hero { margin: 0 0 3mm; }
+  .hero img { border-radius: 2.5mm; }
+  .box { background: var(--bg2); border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 0 0 3mm; break-inside: avoid; }
+  .box p:last-child { margin: 0; }
+  .mid img { width: 78%; margin: 0 auto; }
+  .num td { white-space: nowrap; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: start; }
+</style>
+</head>
+<body>
+<h1>Robot kurierski na przejściu dla pieszych</h1>
+<div class="sub">Autonomiczne roboty mobilne, Lab 10 (Laboratoria problemowe 2) · ROS 2 Jazzy, Gazebo Harmonic<br>
+Kod, film i wyniki: <a href="https://github.com/WojtekCie/arm-lab10-crosswalk">github.com/WojtekCie/arm-lab10-crosswalk</a></div>
+
+<figure class="hero"><a href="https://github.com/WojtekCie/arm-lab10-crosswalk/blob/main/media/demo.mp4"><img src="img/demo.jpg" alt="Kadry z filmu"></a>
+<figcaption>Auto jedzie 45 km/h na czerwonym. Robot zauważył je w trakcie przejazdu, zatrzymał się między pasami i puścił je przodem. Kliknięcie w obraz otwiera film.</figcaption></figure>
+
+<div class="box"><p><b>Wynik:</b> 210 z 216 przejazdów zakończyło się sukcesem, a żadne auto nie potrąciło robota, choć 168 razy ktoś przejechał na czerwonym. Robot ani razu nie wjechał na migającym ani czerwonym świetle i nie dotknął pieszego na jezdni. Pozostałe 6 przejazdów zawiodło na chodniku, głównie w tłumie w scenariuszu <code>hard</code>.</p></div>
+
+<h2>1. Cel i założenia</h2>
+<p>Robot kurierski ma przejechać z południowego chodnika (0; −5,2) na północny (0; 6) przez przejście z sygnalizacją. Wolno mu wjechać tylko na ciągłym zielonym, musi trzymać się pasów i nie może zderzyć się z pieszym ani z autem. Najtrudniejsze są samochody, które przejeżdżają na czerwonym, gdy piesi mają zielone, i które nigdy nie hamują dla robota.</p>
+<p>Przyjąłem następujące założenia:</p>
+<ul>
+  <li><b>Znana mapa.</b> Położenie jezdni, pasów i sygnalizatora oraz czasy świateł są w instrukcji, więc robot ich nie odkrywa.</li>
+  <li><b>Tylko czujniki robota:</b> kamera, lidar 3D, IMU i koła. Żaden node rozwiązania nie subskrybuje topiców <code>/debug/</code>. Używa ich tylko osobna paczka, która liczy wyniki.</li>
+  <li><b>Ograniczenia napędu:</b> 1,6 m/s, przyspieszenie 1,5 m/s², hamowanie 3 m/s². Przejazd przez 7 m jezdni trwa ok. 5 s, a auto jadące 14 m/s pokonuje 30 m zasięgu lidaru w ok. 2 s.</li>
+</ul>
+<p>Z ostatniego punktu wynika główny wniosek: <b>nie da się przed wjazdem upewnić, że cały przejazd będzie bezpieczny</b>. Auto, które zagrozi robotowi w połowie drogi, w chwili wjazdu może być jeszcze poza zasięgiem lidaru. Robot musi więc umieć zmienić decyzję już na jezdni.</p>
+
+<h2>2. Strategia działania</h2>
+<h3>Lokalizacja</h3>
+<p>Filtr EKF z paczki <code>robot_localization</code> łączy prędkość z kół z prędkością kątową z IMU. Trasa ma tylko 11 m, więc dryf nie zdąży urosnąć: w 36 zmierzonych przejazdach błąd położenia nie przekroczył 5,1 cm. AMCL ani dopasowywanie chmur punktów nie były potrzebne.</p>
+
+<h3>Rozpoznawanie świateł</h3>
+<p>Robot zna swoją pozę i położenie sygnalizatora, więc rzutuje obie lampy na obraz i sprawdza tylko mały wycinek. Dzięki temu zielona koszulka przechodnia nie udaje zielonego światła. W wycinku szukam plamy właściwego koloru (HSV) o rozmiarze lampy. Pojedyncze klatki łączy automat czasowy:</p>
+<ul>
+  <li>zmiana koloru wymaga dwóch zgodnych klatek,</li>
+  <li>lampa gasnąca w rytmie migania to „miga”, a zasłonięty sygnalizator to „nie wiem”; w obu przypadkach robot nie zaczyna wjazdu,</li>
+  <li>pierwsze pół sekundy migania wygląda jak zwykłe zielone, dlatego robot liczy <b>wiek zielonego</b> od zmiany z czerwonego. Jeśli tej zmiany nie widział, czeka na następny cykl.</li>
+</ul>
+
+<h3>Wykrywanie pieszych i samochodów</h3>
+<p>Z chmury punktów odrzucam jezdnię i przeliczam resztę do układu ulicy. Na jezdni poza pasami mogą być tylko auta, więc grupuję je osobno na każdym pasie, a filtr Kalmana śledzi przedni zderzak: położenie, prędkość i przyspieszenie. Pieszych wydziela DBSCAN, a kolejne pomiary łączy przypisanie węgierskie i filtr Kalmana o stałej prędkości. Node podaje też, <b>jak daleko widać każdy pas</b>, bo zza grupy ludzi może wyjechać niewidoczne auto.</p>
+
+<h3>Decyzja na jezdni</h3>
+<p>Dla każdego auta obliczam przedział czasu, w którym zajmie ono pas na wysokości robota. Potem 30 razy na sekundę krótka symulacja sprawdza po kolei trzy możliwości i wybiera pierwszą bezpieczną:</p>
+<figure><img src="img/strategia.svg" alt="Trzy możliwości robota na jezdni">
+<figcaption>Trzy możliwości robota. Azyl to środek jezdni: między robotem a najszerszym autem zostaje tam 24 cm.</figcaption></figure>
+<ol>
+  <li><b>Przejedź</b>, jeśli robot nigdy nie znajdzie się w pasie razem z autem.</li>
+  <li><b>Zatrzymaj się w azylu</b> między pasami, jeśli pierwszy pas jest wolny, a drugi za chwilę będzie zajęty.</li>
+  <li><b>Wycofaj się</b> na chodnik, jeśli nie zdąży ani jednego, ani drugiego.</li>
+</ol>
+<p>Gdy żadna możliwość nie jest w pełni bezpieczna, robot jedzie najkrótszą drogą poza pas. Nigdy nie zatrzymuje się na pasie ruchu z powodu auta. Samochód, który hamuje łagodnie przed linią, nie jest zagrożeniem dla pasa, na którym robot już jest. Na następny pas robot wjeżdża dopiero wtedy, gdy zdąży nawet po ponownym przyspieszeniu auta.</p>
+
+<h3>Piesi</h3>
+<p>Robot czeka za ludźmi, a nie przy krawężniku, i rusza razem z nimi. Przechodzi torem x = 1 m, bo piesi idący w tę samą stronę trzymają się prawej. Dla kilku prędkości i przesunięć toru przewiduje ruch ludzi na 1,6 s i wybiera najszybszy wariant z odstępem co najmniej 42 cm. Na chodniku puszcza przechodzących przodem.</p>
+
+<h2>3. Schematy i diagramy</h2>
+<figure><img src="img/architektura.svg" alt="Node'y i topici">
+<figcaption>Node'y i topici. Niebieskie bloki to kod tego projektu. Linia przerywana to pomiar wyników, z którego robot nie korzysta.</figcaption></figure>
+<figure><img src="img/automat.svg" alt="Automat stanów">
+<figcaption>Automat stanów serwera akcji <code>/cross_street</code>.</figcaption></figure>
+<table>
+<tr><th style="width:24%">Node</th><th>Odpowiada za</th><th style="width:25%">Publikuje</th></tr>
+<tr><td><code>ekf_node</code> (gotowy)</td><td>pozę robota z kół i IMU</td><td><code>/odometry/filtered</code></td></tr>
+<tr><td><code>traffic_light_node</code></td><td>stan światła i wiek zielonego</td><td><code>/traffic_light</code></td></tr>
+<tr><td><code>object_tracker_node</code></td><td>pieszych, auta i zasięg widoczności pasów</td><td><code>/scene</code></td></tr>
+<tr><td><code>crossing_server</code></td><td>akcję, decyzje i sterowanie</td><td><code>/cmd_vel</code></td></tr>
+<tr><td><code>cross_client</code></td><td>wysłanie celu i wypisanie wyniku</td><td>cel akcji <code>/cross_street</code></td></tr>
+</table>
+<p>Akcja przyjmuje punkt docelowy, w trakcie podaje stan, światło i odległość, a na koniec zwraca wynik, czas czekania, czas na jezdni i liczbę wycofań. Anulowanie na jezdni działa dopiero po zjechaniu z niej.</p>
+
+<h2>4. Wykorzystane narzędzia i porównanie rozwiązań</h2>
+<p>Użyłem <code>robot_localization</code> (EKF), OpenCV i <code>cv_bridge</code> (obraz), NumPy, SciPy i scikit-learn (Kalman, przypisanie, DBSCAN), symulatora <code>arm_crosswalk_sim</code> oraz pytest. Gotowe paczki porównałem przed wyborem:</p>
+<table>
+<tr><th style="width:17%">Zadanie</th><th style="width:31%">Rozważane rozwiązanie</th><th>Dlaczego nie</th></tr>
+<tr><td rowspan="2">Lokalizacja</td><td>AMCL, <code>beluga_amcl</code></td><td>płaskie fasady słabo określają położenie wzdłuż ulicy, a tłum psuje dopasowanie; zostaje jako plan B przy większym dryfie</td></tr>
+<tr><td>KISS-ICP, NDT</td><td>za ciężkie jak na 11 m trasy</td></tr>
+<tr><td rowspan="2">Światła</td><td>YOLO (<code>yolo_ros</code>)</td><td>klasa „traffic light” nie mówi, jaki kolor świeci ani który to sygnalizator, więc HSV i tak byłoby potrzebne</td></tr>
+<tr><td>moduły świateł z Autoware</td><td>ten sam pomysł (wycinek z mapy, HSV, wykrywanie migania), ale wymagają mapy HD i całego Autoware</td></tr>
+<tr><td rowspan="3">Ruch wśród ludzi i aut</td><td>Nav2 MPPI</td><td>omija przeszkody przez mapę kosztów; nie znalazłem w dokumentacji przewidywania ruchu ludzi i aut</td></tr>
+<tr><td><code>nav2_collision_monitor</code></td><td>awaryjnie zatrzymuje robota, a postój na pasie ruchu to najgorsza reakcja</td></tr>
+<tr><td>ORCA (<code>RVO2</code>), CrowdNav</td><td>ORCA zakłada, że inni też ustępują, a auta nie ustępują; CrowdNav uczono bez aut i świateł</td></tr>
+</table>
+
+<h2>5. Wyniki</h2>
+<p>Osobny node wysyłał kolejne cele, po każdym przejeździe resetował robota i zapisywał zdarzenia sędziego. Każdy przejazd zaczynał się na czerwonym. Wersja pełna przejechała 216 razy, bez zmian w kodzie między seriami i na innych ziarnach losowych niż te, na których ją poprawiałem. Przejazd uznaję za udany tylko wtedy, gdy sędzia zgłosił <code>SUCCESS</code>, robot dotarł do celu i nie było żadnej kolizji, także na chodniku.</p>
+<table class="num"><tr><th>Scenariusz</th><th>Udane</th><th>Potrącony przez auto</th><th>Dotknął pieszego na jezdni</th><th>Kontakt z pieszym na chodniku</th><th>Auta na czerwonym</th><th>Przejazdy z azylem</th><th>Wycofania</th><th>Średni czas [s]</th></tr><tr><td><code>easy</code></td><td>20 / 20</td><td>0</td><td>0</td><td>0</td><td>0</td><td>5</td><td>0</td><td>46</td></tr><tr><td><code>default</code></td><td>51 / 52</td><td>0</td><td>0</td><td>1</td><td>24</td><td>7</td><td>1</td><td>51</td></tr><tr><td><code>hard</code></td><td>87 / 92</td><td>0</td><td>0</td><td>2</td><td>91</td><td>26</td><td>7</td><td>67</td></tr><tr><td><code>runner_test</code></td><td>52 / 52</td><td>0</td><td>0</td><td>0</td><td>53</td><td>13</td><td>3</td><td>35</td></tr><tr><td><b>razem</b></td><td>210 / 216</td><td>0</td><td>0</td><td>3</td><td>168</td><td>51</td><td>11</td><td>53</td></tr></table>
+<p>Z 6 nieudanych przejazdów 5 pochodzi z <code>hard</code>. Robot nie zmieścił się tam w limicie 150 s, bo przepuszczał kolejne zielone, a w dwóch z tych przejazdów dotknął go przy tym pieszy. Nagranie podobnego przejazdu pokazuje najpewniejszą przyczynę: przechodnie zasłaniali lampę w takim rytmie, że program widział miganie, choć pasy były wolne. W <code>default</code> pieszy otarł się o stojącego robota. Nieudane przejazdy nie rozkładają się równo: dwie serie <code>hard</code> miały po 39 z 40, a trzecia tylko 9 z 12. Zero potrąceń nie oznacza zerowego ryzyka: przy 216 próbach prawdziwa częstość może wynosić do ok. 1,4% (95% ufności).</p>
+
+<h3>Co dają azyl i wycofanie?</h3>
+<p>Dla porównania uruchomiłem dwie prostsze wersje tego samego programu: „zielone, więc jedź” nie patrzy na auta, a „sprawdź i jedź” sprawdza je tylko przed wjazdem.</p>
+<figure class="mid"><img src="img/kolizje.svg" alt="Kolizje z autami w trzech wersjach"><figcaption>Przejazdy ze zderzeniem z autem w trzech wersjach programu.</figcaption></figure>
+<p>Największa różnica jest w <code>runner_test</code>, gdzie ktoś jedzie na czerwonym w każdym cyklu. Samo sprawdzenie pasów przed wjazdem nie wystarcza (6 potrąceń na 30), bo auto wyłania się dopiero po wjeździe. Pełna wersja nie miała żadnego na 52, a tę różnicę trudno uznać za przypadek (dokładny test Fishera, p &lt; 0,01 wobec obu prostszych wersji). W <code>default</code> i <code>hard</code> potrąceń było za mało, żeby odróżnić wersję „sprawdź i jedź” od pełnej. Ceną ostrożności jest czas: w <code>hard</code> pełna wersja potrzebuje średnio 67 s zamiast 42 s, bo częściej czeka na kolejne zielone.</p>
+<figure class="mid"><img src="img/droga_czas.svg" alt="Droga w czasie"><figcaption>Dwa przejazdy z filmu. Po lewej robot czeka w azylu, aż auto przejedzie drugim pasem (szare pole). Po prawej cofa się na chodnik, bo auto było 23 m od przejścia i jechało 51 km/h. Później zwolniło, ale w chwili decyzji nie było to pewne.</figcaption></figure>
+
+<h3>Dokładność percepcji</h3>
+<table class="num"><tr><th>Pomiar</th><th><code>default</code></th><th><code>hard</code></th><th><code>runner_test</code></th></tr><tr><td>Klatki z czerwonym uznane za zielone</td><td>0 z 7772</td><td>0 z 9233</td><td>0 z 4196</td></tr><tr><td>Klatki z ciągłym zielonym uznane za migające</td><td>19%</td><td>24%</td><td>3%</td></tr><tr><td>Błąd położenia robota, EKF: średni / 95% poniżej [cm]</td><td>0,6 / 2,5</td><td>0,6 / 3,1</td><td>0,3 / 1,1</td></tr><tr><td>To samo, tylko koła [cm]</td><td>6,4 / 29,1</td><td>4,6 / 22,4</td><td>3,8 / 19,6</td></tr><tr><td>Odległość pierwszego wykrycia auta, mediana [m]</td><td>27,8</td><td>28,5</td><td>28,2</td></tr><tr><td>Błąd prędkości auta: mediana [m/s]</td><td>−0,13</td><td>−0,07</td><td>−0,12</td></tr><tr><td>Wykryci piesi</td><td>100,0%</td><td>93,6%</td><td>99,1%</td></tr><tr><td>Błąd położenia pieszego, mediana [cm]</td><td>9</td><td>10</td><td>9</td></tr></table>
+<p>Tabela obejmuje 36 przejazdów, po 12 na scenariusz. Światło porównywałem, gdy robot stał na chodniku. Auta widać zwykle z ok. 28 m, czyli blisko granicy zasięgu lidaru, ale zza grupy pieszych czasem znacznie później. W <code>hard</code> robot nie widzi ok. 6% pieszych, najpewniej zasłoniętych przez innych. Światło myli się tylko w bezpieczną stronę: ani razu nie wziął czerwonego za zielone, ale w tłumie co czwartą klatkę ciągłego zielonego bierze za miganie.</p>
+
+<h3>Jak doszedłem do tej wersji</h3>
+<p>Pierwsze wersje zawodziły głównie na chodniku. Każda poprawka wynikała z zapisu nieudanego przejazdu:</p>
+<table>
+<tr><th style="width:40%">Co się działo</th><th>Przyczyna i poprawka</th></tr>
+<tr><td>Robot ocierał się o ludzi na chodniku</td><td>Co krok wolno mu było zbliżyć się o 2 cm, więc „podpełzał”. Teraz nie wolno zmniejszać odstępu, który już jest za mały.</td></tr>
+<tr><td>Stał skosem w tłumie i nie ruszał na zielonym</td><td>Podjeżdżał do krawężnika, gdzie ustawiają się piesi. Teraz czeka za nimi.</td></tr>
+<tr><td>Utknął w azylu na kilka cykli</td><td>Blokada „auta zaraz dostaną zielone” nigdy nie wygasała. Teraz kończy się razem z ich fazą.</td></tr>
+<tr><td>Auto na czerwonym potrąciło go po wyjeździe z azylu (2 razy)</td><td>Auto przyhamowało albo stanęło przy pasach dla pieszego, a potem znowu ruszyło. Teraz nadal liczy się jako zagrożenie na pasie, na który robot jeszcze nie wjechał.</td></tr>
+<tr><td>Przepuszczał kolejne zielone</td><td>Ktoś w ciemnym ubraniu zasłaniał lampę, a program widział w tym miganie. Teraz na początku zielonego potrzebne są dwa zgaśnięcia w rytmie migania. Pomogło częściowo: w gęstym tłumie błąd nadal występuje.</td></tr>
+<tr><td>Ruszając, zahaczał o osoby idące wzdłuż krawężnika</td><td>Przewidywanie ze stałą prędkością nie działa, gdy ktoś właśnie zwalnia. Teraz robot czeka, aż taka osoba przejdzie.</td></tr>
+</table>
+
+<h2>6. Potencjalne ryzyka</h2>
+<table>
+<tr><th style="width:27%">Ryzyko</th><th style="width:36%">Jak to sprawdziłem</th><th>Obejście</th></tr>
+<tr><td>Za późne wykrycie szybkiego auta</td><td>mediana pierwszego wykrycia to ok. 28 m, najgorszy przypadek 3 m</td><td>azyl i wycofanie; ostrożny wjazd, gdy pasa nie widać</td></tr>
+<tr><td>Fałszywe zielone</td><td>0 na 21 201 klatek z czerwonym</td><td>wycinek z mapy, rozmiar plamy, wiek zielonego</td></tr>
+<tr><td>Tłum zasłania światło lub pasy</td><td>w <code>hard</code> w 31 z 92 przejazdów robot czekał ponad 50 s, czyli dłużej niż jeden cykl</td><td>stan „nie wiem” zabrania wjazdu</td></tr>
+<tr><td>Nieprzewidywalny pieszy</td><td>3 przejazdy z kontaktem na chodniku, gdy robot stał blisko krawężnika</td><td>czekanie za ludźmi, przepuszczanie idących</td></tr>
+<tr><td>Fałszywe miganie</td><td>5 z 92 przejazdów <code>hard</code> przekroczyło limit czasu, najpewniej głównie z tego powodu</td><td>robot czeka bezpiecznie na następne zielone</td></tr>
+<tr><td>Dopasowanie do symulatora</td><td>auta na czerwonym pojawiają się w znanym oknie po zapaleniu zielonego, więc wystarczyłoby je przeczekać</td><td>robot nie korzysta z tej wiedzy, reaguje na to, co widzi</td></tr>
+<tr><td>Utrata klatek obrazu</td><td>przy QoS <i>best effort</i> docierało 10 z 15 klatek na sekundę</td><td>subskrypcja <i>reliable</i></td></tr>
+</table>
+
+<h2>7. Wnioski</h2>
+<ul>
+  <li><b>Zielone światło nie wystarcza.</b> Robot, który tylko czekał na zielone, został potrącony w 11 z 30 przejazdów <code>runner_test</code>.</li>
+  <li><b>Najważniejsza jest możliwość zmiany decyzji na jezdni.</b> Azyl i wycofanie dały więcej niż samo sprawdzenie pasów przed wjazdem.</li>
+  <li><b>Zatrzymanie nie zawsze jest bezpieczne.</b> Na pasie ruchu to najgorsza reakcja, dlatego robot staje tylko w azylu albo na chodniku.</li>
+  <li><b>Mapa upraszcza percepcję.</b> Dzięki znanemu położeniu lamp i pasów wystarczyły proste metody, bez uczenia sieci.</li>
+  <li><b>Najsłabszym punktem jest tłum.</b> Zasłonięta lampa udaje miganie, więc robot niepotrzebnie czeka. To błąd bezpieczny, ale kosztuje czas i najpewniej to on powodował przekroczenia limitu.</li>
+  <li><b>Wyniki dotyczą symulacji.</b> W symulatorze piesi sami omijają robota, a wszyscy wyglądają i chodzą podobnie. W prawdziwym ruchu robot powinien ustępować pieszym i nie zajmować azylu, jeśli oni go potrzebują.</li>
+</ul>
+<p><b>Dalszy rozwój:</b></p>
+<ul>
+  <li>ignorowanie „migania” przez pierwsze 11 s zielonego, skoro długość fazy jest znana (najprostsza poprawka, jeszcze niezmierzona),</li>
+  <li>radar albo lidar o większym zasięgu, bo to on ogranicza bezpieczną prędkość aut,</li>
+  <li>lepszy model zachowania ludzi na chodniku niż stała prędkość,</li>
+  <li>rozpoznawanie świateł siecią neuronową w prawdziwym mieście, gdzie progi HSV zawiodą w ostrym słońcu i nocą,</li>
+  <li>korekta lokalizacji z lidaru na dłuższych trasach.</li>
+</ul>
+
+<h2>Źródła</h2>
+<p style="font-size:8.6pt">
+<a href="https://github.com/kamilmlodzikowski/arm_crosswalk_sim">arm_crosswalk_sim</a> ·
+<a href="https://docs.ros.org/en/jazzy/p/robot_localization/">robot_localization</a> ·
+<a href="https://autowarefoundation.github.io/autoware_universe/main/perception/autoware_traffic_light_map_based_detector">Autoware: detektor świateł z mapy</a> ·
+<a href="https://github.com/AI4ROS/yolo_ros">yolo_ros</a> ·
+<a href="https://docs.ros.org/en/jazzy/p/beluga_amcl">beluga_amcl</a> ·
+<a href="https://github.com/PRBonn/kiss-icp">KISS-ICP</a> ·
+<a href="https://docs.nav2.org/">Nav2</a> ·
+<a href="https://github.com/snape/RVO2">RVO2</a> ·
+<a href="https://github.com/vita-epfl/CrowdNav">CrowdNav</a> ·
+Radwan i in., <a href="https://arxiv.org/pdf/1709.06039">przechodzenie robota przez ulicę</a> (2017) ·
+<a href="https://arxiv.org/pdf/2502.06359">planowanie z trajektorią awaryjną</a> (2025)</p>
+</body>
+</html>

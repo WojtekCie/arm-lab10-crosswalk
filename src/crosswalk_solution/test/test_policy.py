@@ -49,11 +49,11 @@ def test_braking_and_standing_cars_are_not_threats():
     assert not threats(car(0, -5.3, 0.1))
     assert not threats(car(0, -25, 9.0, accel=-2.2), y=-2.0)
     assert threats(car(0, -25, 9.0, accel=0.0))
-    assert threats(car(0, -12, 13.0, accel=-3.0), y=-2.0)      # już nie zdąży stanąć łagodnie
+    assert threats(car(0, -12, 13.0, accel=-3.0), y=-2.0)      # too late to stop gently
 
 
 def test_stays_in_refuge_until_braking_car_really_stops():
-    # z przejazdu: auto na czerwonym przyhamowało dla pieszego i znowu przyspieszyło
+    # from a real run: a red-light runner slowed down for a pedestrian and sped up again
     th = threats(car(1, -13.0, 6.5, accel=-2.5), y=0.0)
     assert cp.decide(0.0, 0.0, th, FREE, P)[0] == cp.REFUGE
     th = threats(car(1, -5.4, 0.6, accel=-0.5), y=0.0)
@@ -61,7 +61,7 @@ def test_stays_in_refuge_until_braking_car_really_stops():
 
 
 def test_stays_in_refuge_when_car_stands_at_the_crosswalk():
-    # z przejazdu: auto stało przy samych pasach dla pieszego i ruszyło razem z robotem
+    # from a real run: a car stood right at the crossing for a pedestrian and started together with the robot
     th = threats(car(1, -2.0, 0.0), y=0.0)
     assert cp.decide(0.0, 0.0, th, FREE, P)[0] == cp.REFUGE
 
@@ -89,7 +89,7 @@ def test_free_path_is_full_speed():
 
 
 def drive(people, pose=(0.9, -3.9, 1.57), steps=600):
-    """Powrót spod krawężnika na miejsce czekania w idealnym świecie; zwraca pozę i najmniejszy odstęp od ludzi."""
+    """Return from the curb to the waiting spot in an ideal world; returns the pose and the smallest gap to people."""
     x, y, yaw = pose
     closest, spot = 9.0, None
     for _ in range(steps):

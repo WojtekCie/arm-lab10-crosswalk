@@ -2,7 +2,7 @@
 <package format="3">
   <name>crosswalk_interfaces</name>
   <version>0.1.0</version>
-  <description>Wiadomości i akcja CrossStreet dla robota na przejściu (Lab 10 ARM).</description>
+  <description>Messages and the CrossStreet action for the robot at the crossing (Lab 10 ARM).</description>
   <maintainer email="WojtekCie@users.noreply.github.com">Wojciech</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>

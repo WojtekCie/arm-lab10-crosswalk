@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lab 10 – Delivery robot at a pedestrian crossing</title>
+<style>
+  @page { size: A4; margin: 12mm 14mm 11mm 14mm; }
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#d3d9e1; --accent:#1f5fa8; --bg2:#f2f5f9; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background:#fff; color:var(--ink); }
+  body { font-family: "Liberation Sans", Arial, sans-serif; font-size: 9.6pt; line-height: 1.38; }
+  h1 { font-size: 18pt; line-height: 1.15; margin: 0 0 1mm; color: var(--accent); }
+  .sub { color: var(--muted); font-size: 8.8pt; margin-bottom: 3mm; }
+  h2 { font-size: 12.5pt; margin: 4.5mm 0 1.5mm; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: .7mm; break-after: avoid; }
+  p { margin: 0 0 1.7mm; }
+  ol, ul { margin: 0 0 1.8mm; padding-left: 5.2mm; }
+  li { margin: 0 0 .8mm; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8pt; }
+  a { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 8.7pt; margin: 1mm 0 2.2mm; }
+  th, td { border-bottom: .6px solid var(--line); padding: .85mm 1.5mm; vertical-align: top; text-align: left; }
+  th { background: var(--bg2); border-bottom: 1px solid #b9c3cf; }
+  tr { break-inside: avoid; }
+  .num td:nth-child(n+2), .num th:nth-child(n+2) { text-align: right; }
+  .num td { white-space: nowrap; }
+  figure { margin: 1.5mm 0 2.5mm; break-inside: avoid; }
+  figure img { width: 100%; display: block; }
+  figcaption { color: var(--muted); font-size: 8.3pt; margin-top: .8mm; }
+  .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: center; margin-bottom: 1mm; }
+  .hero figure { margin: 0; }
+  .hero img { border-radius: 2mm; }
+  .box { background: var(--bg2); border-left: 3px solid var(--accent); padding: 2.2mm 3mm; }
+  .box p:last-child { margin: 0; }
+  .charts img { width: 76%; margin: 0 auto; }
+  .page { break-before: page; } .page h2:first-child { margin-top: 0; }
+</style>
+</head>
+<body>
+<h1>Delivery robot at a pedestrian crossing</h1>
+<div class="sub">Autonomous mobile robots, Lab 10 · ROS 2 Jazzy, Gazebo Harmonic · <a href="https://github.com/WojtekCie/arm-lab10-crosswalk">github.com/WojtekCie/arm-lab10-crosswalk</a></div>
+<div class="hero">
+<figure><a href="https://github.com/WojtekCie/arm-lab10-crosswalk/blob/main/media/demo.mp4"><img src="img/demo.jpg" alt="Video frame"></a>
+<figcaption>The robot waits between the lanes until a car running the red light at 45 km/h has passed. Click to open the video.</figcaption></figure>
+<div class="box"><p><b>Result</b></p><p><b>210 of 216</b> runs successful.</p><p><b>0 hits by a car</b>, although cars ran the red light 168 times.</p><p><b>0 entries</b> on blinking or red and 0 contacts with a pedestrian on the road.</p><p>The 6 failed runs exceeded the time limit or had contact with a pedestrian on the sidewalk.</p></div>
+</div>
+
+<h2>1. Goal and assumptions</h2>
+<p>The robot has to go from the south sidewalk (0, −5.2) to the north one (0, 6) over a crossing with traffic lights: enter only on steady green, stay on the crossing and not collide with a pedestrian or a car. The hardest part are the cars that run the red light and do not brake for the robot.</p>
+<ul>
+  <li><b>Known map:</b> the position of the road, the lanes and the signal, and the light timing are given in the assignment.</li>
+  <li><b>Only the robot's sensors:</b> camera, 3D lidar, IMU and wheels. The solution does not subscribe to <code>/debug/</code>; only a separate node that computes the results does.</li>
+  <li><b>Limits:</b> the robot drives at up to 1.6 m/s, so crossing takes about 5 s. A car at 14 m/s covers the whole lidar range (30 m) in about 2 s.</li>
+</ul>
+<p>These numbers lead to one conclusion: <b>before entering, it is impossible to be sure that the whole crossing will be safe</b>, so the robot must be able to change its decision on the road.</p>
+
+<h2>2. Strategy</h2>
+<ul>
+  <li><b>Localization.</b> An EKF combines wheel speed with angular speed from the IMU; the simulator gives the start pose. Over the 11 m route the error stayed within 5.1 cm (the simulated IMU has no noise).</li>
+  <li><b>Traffic light.</b> The robot projects the lamps from the map into the image and looks for a blob of the right color (HSV) in a small crop. A filter over time detects blinking and measures the age of green from the change from red. Without a certain, fresh green the robot does not enter.</li>
+  <li><b>Cars and pedestrians.</b> Points above the road outside the crossing are cars: a Kalman filter tracks their position, speed and braking. Pedestrians are separated with DBSCAN and also tracked with a Kalman filter. The robot also checks how far each lane is visible.</li>
+  <li><b>Decision.</b> 30 times per second a short simulation picks the first safe option: <b>go</b>, <b>stop in the refuge</b> between the lanes, or <b>retreat</b>. The robot never stops in a traffic lane because of a car.</li>
+  <li><b>People.</b> The robot waits behind the group, starts together with it and predicts pedestrian motion 1.6 s ahead, keeping a gap of at least 42 cm.</li>
+</ul>
+<figure><img src="img/strategy.svg" alt="Three options of the robot" style="width:65%;margin:0 auto"><figcaption style="text-align:center">The robot's three options on the road. In the refuge there are 24 cm left to the widest car.</figcaption></figure>
+
+<div class="page"><h2>3. Diagrams</h2>
+<figure><img src="img/architecture.svg" alt="Nodes and topics" style="width:88%;margin:0 auto"><figcaption>Nodes and topics. Blue blocks are the code of this project, the dashed line is the measurement, which the robot does not use.</figcaption></figure>
+<figure><img src="img/state_machine.svg" alt="State machine" style="width:92%;margin:0 auto"><figcaption>State machine of the <code>/cross_street</code> action server.</figcaption></figure>
+
+<h2>4. Tools</h2>
+<table>
+<tr><th style="width:17%">Task</th><th style="width:33%">Chosen</th><th>Rejected and why</th></tr>
+<tr><td>Localization</td><td><code>robot_localization</code> (EKF)</td><td>AMCL: a crowd and flat facades spoil the matching, and drift over 11 m is small</td></tr>
+<tr><td>Lights</td><td>OpenCV (HSV), <code>cv_bridge</code></td><td>YOLO: the "traffic light" class does not give the color</td></tr>
+<tr><td>Tracking</td><td>scikit-learn (DBSCAN), SciPy, NumPy</td><td>—</td></tr>
+<tr><td>Motion</td><td>own action server</td><td>Nav2 Collision Monitor: stops the robot in a traffic lane too; ORCA: assumes that cars give way as well</td></tr>
+<tr><td>Testing</td><td><code>arm_crosswalk_sim</code> (K. Młodzikowski), pytest, Docker</td><td>—</td></tr>
+</table>
+
+<h2>5. Results</h2>
+<p>A run is successful when the simulation referee reported <code>SUCCESS</code>, the robot reached the goal and there was no collision at all, including on the sidewalk. The measurements used random seeds other than those used for tuning.</p>
+<table class="num"><tr><th>Scenario</th><th>Successful</th><th>Hits by a car</th><th>Runs with pedestrian contact (sidewalk)</th><th>Red-light runners</th><th>Runs with refuge</th><th>Retreats</th><th>Mean time [s]</th></tr>
+<tr><td><code>easy</code></td><td>20 / 20</td><td>0</td><td>0</td><td>0</td><td>5</td><td>0</td><td>46</td></tr>
+<tr><td><code>default</code></td><td>51 / 52</td><td>0</td><td>1</td><td>24</td><td>7</td><td>1</td><td>51</td></tr>
+<tr><td><code>hard</code></td><td>87 / 92</td><td>0</td><td>2</td><td>91</td><td>26</td><td>7</td><td>67</td></tr>
+<tr><td><code>runner_test</code></td><td>52 / 52</td><td>0</td><td>0</td><td>53</td><td>13</td><td>3</td><td>35</td></tr>
+<tr><td><b>total</b></td><td><b>210 / 216</b></td><td><b>0</b></td><td><b>3</b></td><td><b>168</b></td><td><b>51</b></td><td><b>11</b></td><td><b>53</b></td></tr></table>
+<div class="charts">
+<figure><img src="img/collisions.svg" alt="Collisions in three versions"><figcaption>Car collisions in three versions of the program. In <code>runner_test</code> the difference is significant (Fisher's test, p &lt; 0.01); elsewhere there were too few hits to tell "check, then go" from the full version.</figcaption></figure>
+<figure><img src="img/path_time.svg" alt="Position over time"><figcaption>Two runs from the video: waiting in the refuge until a car has passed (grey area), and a retreat from a car at 51 km/h.</figcaption></figure>
+</div>
+<p><b>Perception</b> (36 runs): it never took red for green (0 of 21,201 frames) and usually detected cars from about 28 m. In a crowd (<code>hard</code>) it took 24% of steady green frames for blinking. This error is safe, but the robot waits without need.</p>
+
+<h2>6. Potential risks</h2>
+<table>
+<tr><th style="width:27%">Risk</th><th style="width:37%">What the measurements showed</th><th>Mitigation</th></tr>
+<tr><td>A car detected too late</td><td>worst case: detected only from 3 m</td><td>refuge and retreat; cautious entry when a lane is not visible</td></tr>
+<tr><td>A crowd covers the lamp (false blinking)</td><td>5 of 92 <code>hard</code> runs exceeded 150 s, most likely mainly for this reason</td><td>the robot waits for the next green; a fix: ignore blinking for the first 11 s of green (not measured)</td></tr>
+<tr><td>An unpredictable pedestrian</td><td>3 runs with contact on the sidewalk</td><td>waiting behind people and letting walkers pass</td></tr>
+<tr><td>Simulation differs from a street</td><td>IMU without noise, pedestrians avoid the robot by themselves</td><td>pose correction with the lidar, a network for light recognition, giving way to pedestrians</td></tr>
+</table>
+
+<h2>7. Conclusions</h2>
+<ul>
+  <li><b>A green light is not enough.</b> The "green, so go" version was hit in 11 of 30 <code>runner_test</code> runs, the full one in none of 52.</li>
+  <li><b>Being able to change the decision on the road gives the most.</b> Checking the lanes only before entering still means 6 hits in 30. The price is time: in <code>hard</code> 67 s on average instead of 42 s.</li>
+  <li><b>The crowd is the weakest point:</b> it covers the lamp and bumps into the standing robot on the sidewalk.</li>
+  <li><b>Zero hits does not mean zero risk:</b> with 216 trials the true rate may be up to about 1.4% (95% confidence).</li>
+</ul></div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""Stan sygnalizatora dla pieszych z obrazu kamery -> /traffic_light."""
+"""Pedestrian signal state from the camera image -> /traffic_light."""
 
 import math
 
@@ -32,7 +32,7 @@ class TrafficLightNode(Node):
         self.K = None
         self.pub = self.create_publisher(TrafficLight, '/traffic_light', 10)
         self.pub_image = self.create_publisher(Image, '/traffic_light/image', 2)
-        # RELIABLE: przy BEST_EFFORT ginie ok. 1/3 klatek (900 kB na wiadomość)
+        # RELIABLE: with BEST_EFFORT about 1/3 of the frames are lost (900 kB per message)
         qos = QoSProfile(depth=2, history=HistoryPolicy.KEEP_LAST,
                          reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(CameraInfo, '/camera/camera_info', self.on_info, 2)
@@ -42,7 +42,7 @@ class TrafficLightNode(Node):
         self.K = np.array(msg.k).reshape(3, 3)
 
     def project(self, pose):
-        """Piksele obu lamp i promień lampy dla pozy robota albo None (poza kadrem)."""
+        """Pixels of both lamps and the lamp radius for a robot pose, or None (out of view)."""
         T_cam = self.loc.base_to('camera_optical_frame')
         if T_cam is None or self.K is None:
             return None

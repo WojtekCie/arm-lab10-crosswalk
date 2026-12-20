@@ -1,4 +1,4 @@
-"""Piesi i samochody z lidaru 3D -> /scene."""
+"""Pedestrians and cars from the 3D lidar -> /scene."""
 
 import math
 
@@ -18,7 +18,7 @@ from . import street
 from .localization import Localization, pose_matrix, stamp_to_sec
 from .tracking import MIN_HEIGHT, SceneTracker, visible_range
 
-VISIBILITY_RING = 8        # warstwa +1 st.: w zasięgu lidaru nie trafia w ziemię
+VISIBILITY_RING = 8        # the +1 deg ring: does not hit the ground within lidar range
 AZIMUTH_BINS = 900
 
 
@@ -88,12 +88,12 @@ class ObjectTrackerNode(Node):
         for c in scene.cars:
             d, y = street.LANE_DIR[c.lane], street.LANE_Y[c.lane]
             length = max(1.0, c.front - c.rear)
-            add('auta', c.id, Marker.CUBE, d * (c.front - length / 2), y, 0.75,
+            add('cars', c.id, Marker.CUBE, d * (c.front - length / 2), y, 0.75,
                 (length, 1.9, 1.5), (1.0, 0.55, 0.1, 0.6))
-            add('predkosci', c.id, Marker.TEXT_VIEW_FACING, d * (c.front - length / 2), y, 2.2,
+            add('speeds', c.id, Marker.TEXT_VIEW_FACING, d * (c.front - length / 2), y, 2.2,
                 (0, 0, 0.6), (1, 1, 1, 1), f'{c.speed * 3.6:.0f} km/h')
         for p in scene.pedestrians:
-            add('piesi', p.id, Marker.CYLINDER, p.x, p.y, 0.9, (0.5, 0.5, 1.8), (0.2, 0.8, 1.0, 0.6))
+            add('pedestrians', p.id, Marker.CYLINDER, p.x, p.y, 0.9, (0.5, 0.5, 1.8), (0.2, 0.8, 1.0, 0.6))
         self.pub_markers.publish(out)
 
 

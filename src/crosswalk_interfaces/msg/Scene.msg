@@ -1,7 +1,7 @@
-# Uczestnicy ruchu widziani lidarem, w ramce world.
+# Road users seen by the lidar, in the world frame.
 std_msgs/Header header
 Car[] cars
 Pedestrian[] pedestrians
-# Do jakiej odległości od robota (wzdłuż pasa, pod prąd) widać każdy z pasów. [m]
-# Za tym miejscem może jechać auto, którego lidar nie widzi (np. zasłonięte przez pieszych).
+# How far from the robot (along the lane, against the traffic) each lane is visible. [m]
+# Beyond that there may be a car the lidar cannot see (e.g. hidden by pedestrians).
 float32[2] visible_range

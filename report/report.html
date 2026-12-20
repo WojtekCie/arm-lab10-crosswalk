@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lab 10 – Delivery robot at a pedestrian crossing</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm 13mm 14mm; }
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#d3d9e1; --accent:#1f5fa8; --bg2:#f2f5f9; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background:#fff; color:var(--ink); }
+  body { font-family: "Liberation Sans", Arial, sans-serif; font-size: 9.7pt; line-height: 1.4; }
+  h1 { font-size: 19pt; line-height: 1.15; margin: 0 0 1.2mm; color: var(--accent); }
+  .sub { color: var(--muted); font-size: 9pt; margin-bottom: 3mm; }
+  h2 { font-size: 13pt; margin: 5.5mm 0 1.6mm; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: .8mm; break-after: avoid; }
+  h3 { font-size: 10.4pt; margin: 3.2mm 0 .8mm; break-after: avoid; }
+  p { margin: 0 0 1.8mm; }
+  ol, ul { margin: 0 0 2mm; padding-left: 5.5mm; }
+  li { margin: 0 0 .9mm; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.1pt; }
+  a { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 8.8pt; margin: 1.2mm 0 2.5mm; }
+  th, td { border-bottom: .6px solid var(--line); padding: 1mm 1.6mm; vertical-align: top; text-align: left; }
+  th { background: var(--bg2); border-bottom: 1px solid #b9c3cf; }
+  tr { break-inside: avoid; }
+  .num td:nth-child(n+2), .num th:nth-child(n+2) { text-align: right; }
+  figure { margin: 2mm 0 3mm; break-inside: avoid; }
+  figure img { width: 100%; display: block; }
+  figcaption { color: var(--muted); font-size: 8.5pt; margin-top: 1mm; }
+  .hero { margin: 0 0 3mm; }
+  .hero img { border-radius: 2.5mm; }
+  .box { background: var(--bg2); border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 0 0 3mm; break-inside: avoid; }
+  .box p:last-child { margin: 0; }
+  .mid img { width: 78%; margin: 0 auto; }
+  .num td { white-space: nowrap; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: start; }
+</style>
+</head>
+<body>
+<h1>Delivery robot at a pedestrian crossing</h1>
+<div class="sub">Autonomous mobile robots, Lab 10 (Problem labs 2) · ROS 2 Jazzy, Gazebo Harmonic<br>
+Code, video and results: <a href="https://github.com/WojtekCie/arm-lab10-crosswalk">github.com/WojtekCie/arm-lab10-crosswalk</a></div>
+
+<figure class="hero"><a href="https://github.com/WojtekCie/arm-lab10-crosswalk/blob/main/media/demo.mp4"><img src="img/demo.jpg" alt="Video frame"></a>
+<figcaption>A car drives through a red light at 45 km/h. The robot noticed it while crossing, stopped between the lanes and let it pass. Click the image to open the video.</figcaption></figure>
+
+<div class="box"><p><b>Result:</b> 210 of 216 runs were successful and no car hit the robot, although cars ran the red light 168 times. The robot never entered the road on a blinking or red light and never touched a pedestrian on the road. The other 6 runs failed on the sidewalk, mostly in the crowd of the <code>hard</code> scenario.</p></div>
+
+<h2>1. Goal and assumptions</h2>
+<p>The delivery robot has to go from the south sidewalk (0, −5.2) to the north one (0, 6) over a crossing with traffic lights. It may enter only on steady green, must stay on the crossing and must not collide with a pedestrian or a car. The hardest part are the cars that run the red light while pedestrians have green, and that never brake for the robot.</p>
+<p>I made the following assumptions:</p>
+<ul>
+  <li><b>The map is known.</b> The position of the road, the lanes and the signal, and the light timing are given in the assignment, so the robot does not discover them.</li>
+  <li><b>Only the robot's sensors:</b> camera, 3D lidar, IMU and wheels. No node of the solution subscribes to <code>/debug/</code> topics. Only a separate package that computes the results uses them.</li>
+  <li><b>Drive limits:</b> 1.6 m/s, acceleration 1.5 m/s², braking 3 m/s². Crossing 7 m of road takes about 5 s, while a car at 14 m/s covers the 30 m lidar range in about 2 s.</li>
+</ul>
+<p>The last point leads to the main conclusion: <b>before entering, it is impossible to be sure that the whole crossing will be safe</b>. A car that endangers the robot halfway across may still be out of lidar range when the robot enters. The robot must therefore be able to change its decision on the road.</p>
+
+<h2>2. Strategy</h2>
+<h3>Localization</h3>
+<p>An EKF from the <code>robot_localization</code> package combines wheel speed with angular speed from the IMU. The start pose comes from the simulator (<code>world → odom</code> transform). The route is only 11 m long, so drift has no time to grow: in 36 measured runs the position error stayed within 5.1 cm. The simulated IMU has no noise, so a real robot would do worse. AMCL or point cloud matching was not needed.</p>
+
+<h3>Traffic light recognition</h3>
+<p>The robot knows its pose and the position of the signal, so it projects both lamps into the image and checks only a small crop. This way a passer-by's green shirt does not look like a green light. In the crop I look for a blob of the right color (HSV) and of lamp size. A filter over time combines single frames:</p>
+<ul>
+  <li>a color change needs two matching frames,</li>
+  <li>a lamp that goes off in the blinking rhythm means "blinking", a covered signal means "unknown"; in both cases the robot does not start to cross,</li>
+  <li>the first half second of blinking looks like ordinary green, so the robot measures the <b>age of green</b> from the change from red. If it did not see that change, it waits for the next cycle.</li>
+</ul>
+
+<h3>Detecting pedestrians and cars</h3>
+<p>I remove the road surface from the point cloud and transform the rest to street coordinates. Outside the crossing only cars can be on the road, so I group them separately in each lane, and a Kalman filter tracks the front bumper: position, speed and acceleration. Pedestrians are separated with DBSCAN, and consecutive measurements are linked by Hungarian assignment and a constant-velocity Kalman filter. The node also reports <b>how far each lane is visible</b>, because an unseen car may come out from behind a group of people.</p>
+
+<h3>Decision on the road</h3>
+<p>For every car I compute the time interval in which it will occupy its lane at the robot's position. Then, 30 times per second, a short simulation checks three options in order and takes the first safe one:</p>
+<figure><img src="img/strategy.svg" alt="Three options of the robot on the road">
+<figcaption>The robot's three options. The refuge is the middle of the road: there are 24 cm left between the robot and the widest car.</figcaption></figure>
+<ol>
+  <li><b>Go</b> if the robot is never in a lane together with a car.</li>
+  <li><b>Stop in the refuge</b> between the lanes if the first lane is free and the second one will soon be taken.</li>
+  <li><b>Retreat</b> to the sidewalk if there is time for neither.</li>
+</ol>
+<p>If no option is fully safe, the robot takes the shortest way out of the lane. It never stops in a traffic lane because of a car. A car braking gently before the line is not a threat for the lane the robot is already in. The robot enters the next lane only if it would make it even after the car speeds up again.</p>
+
+<h3>Pedestrians</h3>
+<p>The robot waits behind people, not at the curb, and starts together with them. It crosses along x = 1 m, because pedestrians walking the same way keep to the right. For several speeds and sideways shifts it predicts people's motion 1.6 s ahead and picks the fastest option with a gap of at least 42 cm. On the sidewalk it lets passers-by go first.</p>
+
+<h2>3. Diagrams</h2>
+<figure><img src="img/architecture.svg" alt="Nodes and topics">
+<figcaption>Nodes and topics. Blue blocks are the code of this project. The dashed line is the measurement of results, which the robot does not use.</figcaption></figure>
+<figure><img src="img/state_machine.svg" alt="State machine">
+<figcaption>State machine of the <code>/cross_street</code> action server.</figcaption></figure>
+<table>
+<tr><th style="width:24%">Node</th><th>Responsible for</th><th style="width:25%">Publishes</th></tr>
+<tr><td><code>ekf_node</code> (library)</td><td>robot pose from the wheels and the IMU</td><td><code>/odometry/filtered</code></td></tr>
+<tr><td><code>traffic_light_node</code></td><td>light state and age of green</td><td><code>/traffic_light</code></td></tr>
+<tr><td><code>object_tracker_node</code></td><td>pedestrians, cars and visible range of the lanes</td><td><code>/scene</code></td></tr>
+<tr><td><code>crossing_server</code></td><td>the action, decisions and control</td><td><code>/cmd_vel</code></td></tr>
+<tr><td><code>cross_client</code></td><td>sending the goal and printing the result</td><td>goal of <code>/cross_street</code></td></tr>
+</table>
+<p>The action takes a target point, reports the state, the light and the distance on the way, and finally returns the result, the waiting time, the time on the road and the number of retreats. Cancelling on the road takes effect only after the robot has left it.</p>
+
+<h2>4. Tools and comparison of solutions</h2>
+<p>I used <code>robot_localization</code> (EKF), OpenCV and <code>cv_bridge</code> (images), NumPy, SciPy and scikit-learn (Kalman, assignment, DBSCAN), the <code>arm_crosswalk_sim</code> simulator and pytest. I compared ready-made packages before choosing:</p>
+<table>
+<tr><th style="width:17%">Task</th><th style="width:31%">Considered solution</th><th>Why not</th></tr>
+<tr><td rowspan="2">Localization</td><td>AMCL, <code>beluga_amcl</code></td><td>flat facades say little about the position along the street, and a crowd spoils the matching; kept as plan B for larger drift</td></tr>
+<tr><td>KISS-ICP, NDT</td><td>too heavy for an 11 m route</td></tr>
+<tr><td rowspan="2">Lights</td><td>YOLO (<code>yolo_ros</code>)</td><td>the "traffic light" class does not say which color is lit or which signal it is, so HSV would be needed anyway</td></tr>
+<tr><td>Autoware traffic light modules</td><td>the same idea (crop from the map, HSV, blink detection), but they need an HD map and the whole of Autoware</td></tr>
+<tr><td rowspan="3">Motion among people and cars</td><td>Nav2 MPPI</td><td>avoids obstacles through a costmap; I found no prediction of people's and cars' motion in the documentation</td></tr>
+<tr><td><code>nav2_collision_monitor</code></td><td>makes an emergency stop, and standing in a traffic lane is the worst reaction</td></tr>
+<tr><td>ORCA (<code>RVO2</code>), CrowdNav</td><td>ORCA assumes that others give way too, and cars do not; CrowdNav was trained without cars and lights</td></tr>
+</table>
+
+<h2>5. Results</h2>
+<p>A separate node sent the goals one after another, reset the robot after each run and saved the referee events. Every run started on red. The full version made 216 runs, with no code changes between the series and with random seeds other than those used for improving it. I count a run as successful only if the referee reported <code>SUCCESS</code>, the robot reached the goal and there was no collision at all, including on the sidewalk.</p>
+<table class="num"><tr><th>Scenario</th><th>Successful</th><th>Hit by a car</th><th>Touched a pedestrian on the road</th><th>Pedestrian contact on the sidewalk</th><th>Red-light runners</th><th>Runs with refuge</th><th>Retreats</th><th>Mean time [s]</th></tr><tr><td><code>easy</code></td><td>20 / 20</td><td>0</td><td>0</td><td>0</td><td>0</td><td>5</td><td>0</td><td>46</td></tr><tr><td><code>default</code></td><td>51 / 52</td><td>0</td><td>0</td><td>1</td><td>24</td><td>7</td><td>1</td><td>51</td></tr><tr><td><code>hard</code></td><td>87 / 92</td><td>0</td><td>0</td><td>2</td><td>91</td><td>26</td><td>7</td><td>67</td></tr><tr><td><code>runner_test</code></td><td>52 / 52</td><td>0</td><td>0</td><td>0</td><td>53</td><td>13</td><td>3</td><td>35</td></tr><tr><td><b>total</b></td><td>210 / 216</td><td>0</td><td>0</td><td>3</td><td>168</td><td>51</td><td>11</td><td>53</td></tr></table>
+<p>Of the 6 failed runs, 5 come from <code>hard</code>. There the robot exceeded the 150 s limit because it let several greens pass, and in two of these runs a pedestrian also touched it. A recording of a similar run shows the most likely cause: passers-by covered the lamp in such a rhythm that the program saw blinking although the lanes were free. In <code>default</code> a pedestrian brushed against the standing robot. The failures are not evenly spread: two <code>hard</code> series had 39 of 40, the third only 9 of 12. Zero hits does not mean zero risk: with 216 trials the true rate may be up to about 1.4% (95% confidence).</p>
+
+<h3>What do the refuge and the retreat give?</h3>
+<p>For comparison I ran two simpler versions of the same program: "green, so go" does not look at cars, and "check, then go" checks for them only before entering.</p>
+<figure class="mid"><img src="img/collisions.svg" alt="Car collisions in three versions"><figcaption>Runs with a car collision in three versions of the program.</figcaption></figure>
+<p>The difference is largest in <code>runner_test</code>, where someone runs the red light in every cycle. Checking the lanes before entering is not enough (6 hits in 30), because the car appears only after the robot has entered. The full version had none in 52, and this difference is hard to call a coincidence (Fisher's exact test, p &lt; 0.01 against both simpler versions). In <code>default</code> and <code>hard</code> there were too few hits to tell "check, then go" from the full version. The price of caution is time: in <code>hard</code> the full version needs 67 s on average instead of 42 s, because it waits for another green more often.</p>
+<figure class="mid"><img src="img/path_time.svg" alt="Position over time"><figcaption>Two runs from the video. On the left the robot waits in the refuge until a car has passed in the second lane (grey area). On the right it backs up to the sidewalk, because a car was 23 m from the crossing at 51 km/h. The car slowed down later, but that was not certain at the moment of the decision.</figcaption></figure>
+
+<h3>Perception accuracy</h3>
+<table class="num"><tr><th>Measurement</th><th><code>default</code></th><th><code>hard</code></th><th><code>runner_test</code></th></tr><tr><td>Red frames taken for green</td><td>0 of 7772</td><td>0 of 9233</td><td>0 of 4196</td></tr><tr><td>Steady green frames taken for blinking</td><td>19%</td><td>24%</td><td>3%</td></tr><tr><td>Robot position error, EKF: mean / 95% below [cm]</td><td>0.6 / 2.5</td><td>0.6 / 3.1</td><td>0.3 / 1.1</td></tr><tr><td>The same, wheels only [cm]</td><td>6.4 / 29.1</td><td>4.6 / 22.4</td><td>3.8 / 19.6</td></tr><tr><td>Distance of first car detection, median [m]</td><td>27.8</td><td>28.5</td><td>28.2</td></tr><tr><td>Car speed error: median [m/s]</td><td>−0.13</td><td>−0.07</td><td>−0.12</td></tr><tr><td>Pedestrians detected</td><td>100.0%</td><td>93.6%</td><td>99.1%</td></tr><tr><td>Pedestrian position error, median [cm]</td><td>9</td><td>10</td><td>9</td></tr></table>
+<p>The table covers 36 runs, 12 per scenario. I compared the light while the robot stood on the sidewalk. Cars are usually seen from about 28 m, close to the limit of the lidar range, but sometimes much later when they come from behind a group of pedestrians. In <code>hard</code> the robot does not see about 6% of the pedestrians, most likely those hidden by others. The light is wrong only in the safe direction: the robot never took red for green, but in a crowd it takes every fourth frame of steady green for blinking.</p>
+
+<h3>How I got to this version</h3>
+<p>The first versions failed mostly on the sidewalk. Every fix came from the record of a failed run:</p>
+<table>
+<tr><th style="width:40%">What happened</th><th>Cause and fix</th></tr>
+<tr><td>The robot brushed against people on the sidewalk</td><td>At every step it was allowed to get 2 cm closer, so it "crept". Now it must not reduce a gap that is already too small.</td></tr>
+<tr><td>It stood at an angle in the crowd and did not start on green</td><td>It drove up to the curb, where pedestrians gather. Now it waits behind them.</td></tr>
+<tr><td>It got stuck in the refuge for several cycles</td><td>The "cars are about to get green" lock never expired. Now it ends together with their phase.</td></tr>
+<tr><td>A red-light runner hit it after it left the refuge (twice)</td><td>The car slowed down or stopped at the crossing for a pedestrian and then started again. Now it still counts as a threat on a lane the robot has not entered yet.</td></tr>
+<tr><td>It let several greens pass</td><td>Someone in dark clothes covered the lamp and the program saw blinking. Now, early in green, two dark gaps in the blinking rhythm are needed. This helped only partly: in a dense crowd the error still occurs.</td></tr>
+<tr><td>When starting, it bumped into people walking along the curb</td><td>Constant-velocity prediction fails when someone is just slowing down. Now the robot waits until such a person has passed.</td></tr>
+</table>
+
+<h2>6. Potential risks</h2>
+<table>
+<tr><th style="width:27%">Risk</th><th style="width:36%">How I checked it</th><th>Mitigation</th></tr>
+<tr><td>A fast car detected too late</td><td>median first detection at about 28 m, worst case 3 m</td><td>refuge and retreat; cautious entry when a lane is not visible</td></tr>
+<tr><td>False green</td><td>0 in 21,201 frames with red</td><td>crop from the map, blob size, age of green</td></tr>
+<tr><td>A crowd hides the light or the lanes</td><td>in 31 of 92 <code>hard</code> runs the robot waited over 50 s, longer than one cycle</td><td>the "unknown" state forbids entering</td></tr>
+<tr><td>An unpredictable pedestrian</td><td>3 runs with contact on the sidewalk, when the robot stood close to the curb</td><td>waiting behind people, letting walkers pass</td></tr>
+<tr><td>False blinking</td><td>5 of 92 <code>hard</code> runs exceeded the time limit, most likely mainly for this reason</td><td>the robot waits safely for the next green</td></tr>
+<tr><td>Overfitting to the simulator</td><td>red-light runners appear in a known window after green comes on, so it would be enough to wait it out</td><td>the robot does not use this knowledge, it reacts to what it sees</td></tr>
+<tr><td>Lost image frames</td><td>with <i>best effort</i> QoS 10 of 15 frames per second arrived</td><td><i>reliable</i> subscription</td></tr>
+</table>
+
+<h2>7. Conclusions</h2>
+<ul>
+  <li><b>A green light is not enough.</b> A robot that only waited for green was hit in 11 of 30 <code>runner_test</code> runs.</li>
+  <li><b>Being able to change the decision on the road matters most.</b> The refuge and the retreat gave more than checking the lanes before entering.</li>
+  <li><b>Stopping is not always safe.</b> In a traffic lane it is the worst reaction, so the robot stops only in the refuge or on the sidewalk.</li>
+  <li><b>The map simplifies perception.</b> With known positions of the lamps and lanes, simple methods were enough, without training a network.</li>
+  <li><b>The crowd is the weakest point.</b> A covered lamp looks like blinking, so the robot waits without need. The error is safe, but it costs time and most likely caused the exceeded limits.</li>
+  <li><b>The results are from a simulation.</b> In the simulator pedestrians avoid the robot by themselves, and they all look and walk alike. In real traffic the robot should give way to pedestrians and not occupy the refuge if they need it.</li>
+</ul>
+<p><b>Further work:</b></p>
+<ul>
+  <li>ignoring "blinking" for the first 11 s of green, since the phase length is known (the simplest fix, not measured yet),</li>
+  <li>a radar or a lidar with a longer range, because the range limits how fast cars may safely be,</li>
+  <li>a better model of people on the sidewalk than constant velocity,</li>
+  <li>light recognition with a neural network in a real city, where HSV thresholds will fail in strong sun and at night,</li>
+  <li>correcting the localization with the lidar on longer routes.</li>
+</ul>
+
+<h2>Sources</h2>
+<p style="font-size:8.6pt">
+<a href="https://github.com/kamilmlodzikowski/arm_crosswalk_sim">arm_crosswalk_sim</a> (Kamil Młodzikowski) ·
+<a href="https://docs.ros.org/en/rolling/p/robot_localization/state_estimation_nodes.html">robot_localization</a> ·
+<a href="https://autowarefoundation.github.io/autoware_universe/main/perception/autoware_traffic_light_map_based_detector">Autoware: map-based traffic light detector</a> ·
+<a href="https://github.com/AI4ROS/yolo_ros">yolo_ros</a> ·
+<a href="https://docs.ros.org/en/jazzy/p/beluga_amcl">beluga_amcl</a> ·
+<a href="https://github.com/PRBonn/kiss-icp">KISS-ICP</a> ·
+<a href="https://docs.nav2.org/">Nav2</a> ·
+<a href="https://github.com/snape/RVO2">RVO2</a> ·
+<a href="https://github.com/vita-epfl/CrowdNav">CrowdNav</a> ·
+Radwan et al., <a href="https://arxiv.org/pdf/1709.06039">robot street crossing</a> (2017) ·
+<a href="https://arxiv.org/pdf/2502.06359">planning with a fallback trajectory</a> (2025)</p>
+</body>
+</html>

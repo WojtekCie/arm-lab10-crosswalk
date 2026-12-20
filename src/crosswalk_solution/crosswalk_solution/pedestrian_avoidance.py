@@ -1,4 +1,4 @@
-"""Omijanie pieszych: wybór prędkości przez próbkowanie krótkich trajektorii. Bez ROS-a."""
+"""Pedestrian avoidance: speed selection by sampling short trajectories. No ROS here."""
 
 import math
 
@@ -11,10 +11,10 @@ TIMES = np.arange(0.0, 1.61, 0.2)
 
 
 def clearance(px, py, pyaw, peds, times):
-    """Najmniejszy odstęp obudowy robota od przewidywanych środków pieszych dla chwil `times`.
+    """Smallest gap between the robot body and the predicted pedestrian centers at `times`.
 
-    px, py, pyaw: tablice (..., T) z pozą robota; peds: (N, 4) x, y, vx, vy.
-    Zwraca tablicę (..., T) z odstępem od najbliższego pieszego.
+    px, py, pyaw: (..., T) arrays with the robot pose; peds: (N, 4) x, y, vx, vy.
+    Returns a (..., T) array with the gap to the nearest pedestrian.
     """
     if len(peds) == 0:
         return np.full(px.shape, 9.0)
@@ -29,9 +29,9 @@ def clearance(px, py, pyaw, peds, times):
 
 
 def crossing_motion(x, y, x_lane, v_wanted, peds, urgent=False, x_preferred=1.0):
-    """Na jezdni: (prędkość, x toru). Robot jedzie wzdłuż y, może przesunąć tor w bok.
+    """On the road: (speed, x of the path). The robot drives along y and may shift its path sideways.
 
-    urgent: auto jest blisko, więc liczy się tylko bezpośrednie zderzenie z człowiekiem.
+    urgent: a car is close, so only a direct collision with a person matters.
     """
     if abs(v_wanted) < 1e-3:
         return 0.0, x_lane
@@ -44,11 +44,11 @@ def crossing_motion(x, y, x_lane, v_wanted, peds, urgent=False, x_preferred=1.0)
     offsets = offsets[(x_lane + offsets >= -1.5) & (x_lane + offsets <= 1.5)]
     V, O = np.meshgrid(speeds, offsets, indexing='ij')
     target = x_lane + O
-    shift = 1.0 - np.exp(-0.8 * np.abs(V)[..., None] * times)       # tor zbiega do nowego x
+    shift = 1.0 - np.exp(-0.8 * np.abs(V)[..., None] * times)       # the path converges to the new x
     px = x + (target[..., None] - x) * shift
     py = y + sign * V[..., None] * times
     gap = clearance(px, py, np.full(px.shape, math.pi / 2), near, times)
-    # pieszy, który już jest bliżej niż `need`, nie może zablokować odjazdu od niego
+    # a pedestrian already closer than `need` must not block driving away from them
     start = gap[..., :1]
     ok = (gap >= np.minimum(need, start - 0.02) - 1e-9).all(axis=-1)
     cost = 2.0 * (abs(v_wanted) - V) + 0.3 * np.abs(O) + 0.5 * np.abs(target - x_preferred) + 0.6 * np.maximum(0.0, 0.7 - gap.min(axis=-1))
@@ -60,15 +60,15 @@ def crossing_motion(x, y, x_lane, v_wanted, peds, urgent=False, x_preferred=1.0)
 
 
 def admissible(gap, need):
-    """Ruch jest dopuszczalny, gdy odstęp nie spada poniżej `need`. Jeśli już jest mniejszy,
-    wolno tylko go nie zmniejszać (inaczej robot co krok podpełzałby do człowieka)."""
+    """A motion is allowed when the gap stays above `need`. If it is already smaller, it must not
+    shrink any further (otherwise the robot would creep towards the person step by step)."""
     return (gap >= np.minimum(need, gap[..., :1]) - 1e-3).all(axis=-1)
 
 
 def sidewalk_motion(pose, goal, peds, side):
-    """Na chodniku: okno dynamiczne (v, w) z przewidywaniem ruchu pieszych.
+    """On the sidewalk: dynamic window (v, w) with prediction of pedestrian motion.
 
-    pose: (x, y, yaw); side: -1 chodnik południowy, +1 północny. Zwraca (v, w).
+    pose: (x, y, yaw); side: -1 south sidewalk, +1 north sidewalk. Returns (v, w).
     """
     x, y, yaw = pose
     dist = math.hypot(goal[0] - x, goal[1] - y)
@@ -82,7 +82,7 @@ def sidewalk_motion(pose, goal, peds, side):
     near = peds[np.hypot(peds[:, 0] - x, peds[:, 1] - y) < 4.5] if len(peds) else peds
     gap = clearance(px, py, th, near, TIMES)
     ok = admissible(gap, 0.45)
-    # nie wyjeżdżaj na jezdnię ani poza chodnik
+    # stay off the road and on the sidewalk
     inner, outer = street.ROAD_HALF + 0.02 + HALF_LENGTH, street.SIDEWALK_OUTER - HALF_LENGTH
     s = side * py
     ok &= ((s >= np.minimum(inner, side * y)) & (s <= np.maximum(outer, side * y))).all(axis=-1)
@@ -99,7 +99,7 @@ def sidewalk_motion(pose, goal, peds, side):
 
 
 def someone_passing(pose, peds, distance=1.1, horizon=1.5):
-    """Czy idący człowiek jest blisko albo zaraz będzie? Wtedy robot na chodniku stoi i przepuszcza."""
+    """Is a walking person close, or about to be? Then the robot stands still on the sidewalk and lets them pass."""
     if len(peds) == 0:
         return False
     moving = peds[np.hypot(peds[:, 2], peds[:, 3]) > 0.2]
@@ -110,7 +110,7 @@ def someone_passing(pose, peds, distance=1.1, horizon=1.5):
 
 
 def someone_crossing_path(pose, peds, horizon=1.5):
-    """Czy ktoś idzie w poprzek tuż przed robotem (wzdłuż krawężnika)?"""
+    """Is someone walking across right in front of the robot (along the curb)?"""
     if len(peds) == 0:
         return False
     x, y, _ = pose
@@ -121,7 +121,7 @@ def someone_crossing_path(pose, peds, horizon=1.5):
 
 
 def turn_in_place(pose, yaw_goal, peds):
-    """Prędkość kątowa obrotu do yaw_goal; 0, jeśli narożnik zahaczyłby o człowieka."""
+    """Angular speed of a turn to yaw_goal; 0 if a corner would hit a person."""
     x, y, yaw = pose
     err = (yaw_goal - yaw + math.pi) % (2 * math.pi) - math.pi
     if abs(err) < 0.02:
@@ -133,7 +133,7 @@ def turn_in_place(pose, yaw_goal, peds):
 
 
 def wait_spot(pose, peds, queue_x, queue_y, current=None):
-    """Miejsce czekania wolne od stojących ludzi, możliwie blisko (queue_x, queue_y)."""
+    """Waiting spot free of standing people, as close as possible to (queue_x, queue_y)."""
     still = peds[np.hypot(peds[:, 2], peds[:, 3]) < 0.5] if len(peds) else peds
     best, best_cost = (pose[0], min(pose[1], queue_y)), 9.0
     for wy in (queue_y, queue_y - 0.5, queue_y - 1.0):
@@ -146,7 +146,7 @@ def wait_spot(pose, peds, queue_x, queue_y, current=None):
             cost = 0.5 * abs(wx - queue_x) + (queue_y - wy) \
                 + 0.5 * math.hypot(wx - pose[0], wy - pose[1])
             if current is not None and math.hypot(wx - current[0], wy - current[1]) < 0.05:
-                cost -= 0.4                 # bez powodu nie zmieniaj wybranego miejsca
+                cost -= 0.4                 # do not change the chosen spot without a reason
             if cost < best_cost:
                 best, best_cost = (float(wx), wy), cost
     return best

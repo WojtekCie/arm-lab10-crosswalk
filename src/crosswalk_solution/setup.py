@@ -18,7 +18,7 @@ setup(
     zip_safe=True,
     maintainer='Wojciech',
     maintainer_email='WojtekCie@users.noreply.github.com',
-    description='Robot kurierski na przejściu: światła, śledzenie, decyzje, akcja /cross_street (Lab 10 ARM).',
+    description='Delivery robot at a crossing: traffic light, tracking, decisions, action /cross_street (Lab 10 ARM).',
     license='MIT',
     entry_points={'console_scripts': [
         'traffic_light_node = crosswalk_solution.traffic_light_node:main',

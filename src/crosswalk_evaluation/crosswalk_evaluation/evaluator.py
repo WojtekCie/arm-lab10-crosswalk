@@ -1,12 +1,12 @@
-"""Seria przejazdów z oceną na podstawie topiców /debug.
+"""A series of runs, evaluated with the /debug topics.
 
   ros2 run crosswalk_evaluation evaluator --ros-args -p attempts:=30 -p label:=hard -p out:=/out
 
-Tylko ten node czyta /debug i niczego stamtąd nie przekazuje rozwiązaniu: wysyła cel akcji
-i reset, a po przejeździe zapisuje zdarzenia sędziego. Przy okazji porównuje światło,
-lokalizację i śledzenie z prawdą z symulatora.
+Only this node reads /debug, and it passes nothing from there to the solution: it sends the action
+goal and the reset, and saves the referee events after each run. It also compares the light,
+localization and tracking with the ground truth from the simulator.
 
-Wyniki: <out>/<label>_przejazdy.jsonl (jeden wiersz na przejazd), <out>/<label>_percepcja.json.
+Output: <out>/<label>_runs.jsonl (one line per run), <out>/<label>_perception.json.
 """
 
 import json
@@ -50,19 +50,19 @@ class Evaluator(Node):
         self.timeout = self.declare_parameter('timeout', 150.0).value
         os.makedirs(self.out, exist_ok=True)
 
-        self.now = 0.0                     # czas symulacji ze stempli IMU
-        self.offset = None                 # zegar sędziego minus czas symulacji
-        self.truth = deque(maxlen=60)      # ostatnie 6 s prawdy
+        self.now = 0.0                     # simulation time from IMU stamps
+        self.offset = None                 # referee clock minus simulation time
+        self.truth = deque(maxlen=60)      # last 6 s of ground truth
         self.offsets = deque(maxlen=100)
         self.events = []
-        self.pending = deque()             # pomiary czekające na prawdę z tej samej chwili
+        self.pending = deque()             # measurements waiting for ground truth of the same moment
         self.anchor = None
-        self.settle_until = 0.0            # po resecie lokalizacja jeszcze się ustala
+        self.settle_until = 0.0            # localization is still settling after a reset
 
         self.light_pairs = Counter()
         self.false_green = []
         self.loc_err = {'ekf': [], 'odom': []}
-        self.car_first = {}                # id przejazdu auta -> odległość pierwszego wykrycia
+        self.car_first = {}                # ids of cars already detected in this pass
         self.car_err, self.ped_err, self.ped_count = [], [], Counter()
         self.prev_light = None
 
@@ -80,15 +80,15 @@ class Evaluator(Node):
         self.create_subscription(Scene, '/scene',
                                  lambda m: self.pending.append((sec(m.header.stamp), 'scene', m)), 20)
 
-    # ------------------------------------------------------------ subskrypcje
+    # ------------------------------------------------------------ subscriptions
     def on_imu(self, msg):
         self.now = sec(msg.header.stamp)
 
     def on_event(self, msg):
         e = json.loads(msg.data)
-        if e['type'] == 'collision':                # ostatnie 2.5 s ruchu obu uczestników
+        if e['type'] == 'collision':                # last 2.5 s of motion of both parties
             key = 'cars' if e['with'] == 'car' else 'pedestrians'
-            e['slad'] = [[s['t'], s['robot']['x'], s['robot']['y'], s['robot']['yaw'], o['x'], o['y']]
+            e['track'] = [[s['t'], s['robot']['x'], s['robot']['y'], s['robot']['yaw'], o['x'], o['y']]
                          for s in list(self.truth)[-25:] if 'robot' in s
                          for o in s[key] if o['id'] == e['id']]
         self.events.append(e)
@@ -112,8 +112,8 @@ class Evaluator(Node):
     def on_truth(self, msg):
         s = json.loads(msg.data)
         if self.now > 0:
-            # zegar scenariusza jest przesunięty względem stempli czujników; mediana z 10 s nie boi się
-            # pojedynczych opóźnionych wiadomości (np. przy starcie symulacji)
+            # the scenario clock is shifted against the sensor stamps; a median over 10 s is robust to
+            # single late messages (e.g. when the simulation starts)
             self.offsets.append(s['t'] - self.now)
             self.offset = sorted(self.offsets)[len(self.offsets) // 2] if len(self.offsets) >= 20 else None
         self.truth.append(s)
@@ -131,7 +131,7 @@ class Evaluator(Node):
                 return a, b, (t - a['t']) / (b['t'] - a['t'])
         return None
 
-    # ------------------------------------------------------------- porównania
+    # ------------------------------------------------------------- comparisons
     def compare(self, t, kind, data):
         found = self.truth_at(t)
         if not found or 'robot' not in found[0] or 'robot' not in found[1] or t < self.settle_until:
@@ -142,7 +142,7 @@ class Evaluator(Node):
             return u + k * (v - u)
         ra, rb = a['robot'], b['robot']
         if math.hypot(rb['x'] - ra['x'], rb['y'] - ra['y']) > 0.5:
-            return                                                  # skok przy resecie
+            return                                                  # jump at a reset
         rx, ry = mix(ra['x'], rb['x']), mix(ra['y'], rb['y'])
         if kind in ('ekf', 'odom'):
             dyaw = (data[2] - ra['yaw'] + math.pi) % (2 * math.pi) - math.pi
@@ -152,8 +152,8 @@ class Evaluator(Node):
                 seen = LIGHTS[data.state]
                 self.light_pairs[f"{a['pedestrian_light']}->{seen}"] += 1
                 if seen == 'GREEN' and a['pedestrian_light'] == 'RED':
-                    self.false_green.append({'t': round(a['t'], 2), 'wiek_min': round(data.age_min, 2),
-                                             'wiek_maks': round(data.age_max, 2), 'y': round(ry, 2)})
+                    self.false_green.append({'t': round(a['t'], 2), 'age_min': round(data.age_min, 2),
+                                             'age_max': round(data.age_max, 2), 'y': round(ry, 2)})
         elif kind == 'scene':
             self.compare_scene(a, b, mix, data, rx, ry)
 
@@ -176,9 +176,9 @@ class Evaluator(Node):
                 m = min(near, key=lambda m: abs(m.front - front))
                 if c['id'] not in self.car_first and c['speed'] > 5:
                     self.car_first[c['id']] = True
-                    self.car_err.append({'pierwsze_wykrycie': -front})
+                    self.car_err.append({'first_detection': -front})
                 if m.hits >= 5 and c['speed'] > 3:
-                    self.car_err.append({'polozenie': m.front - front, 'predkosc': m.speed - c['speed']})
+                    self.car_err.append({'position': m.front - front, 'speed_error': m.speed - c['speed']})
         later = {p['id']: p for p in b['pedestrians']}
         for p in a['pedestrians']:
             q = later.get(p['id'])
@@ -188,12 +188,12 @@ class Evaluator(Node):
             if abs(x) > 3.0 or math.hypot(x - rx, y - ry) > 8.0:
                 continue
             dist = min((math.hypot(m.x - x, m.y - y) for m in scene.pedestrians), default=9.0)
-            self.ped_count['wszyscy'] += 1
+            self.ped_count['all'] += 1
             if dist < 0.6:
-                self.ped_count['wykryci'] += 1
+                self.ped_count['detected'] += 1
                 self.ped_err.append(dist)
 
-    # -------------------------------------------------------------- przejazdy
+    # -------------------------------------------------------------- runs
     def spin_for(self, seconds):
         end = self.now + seconds
         while self.now < end:
@@ -209,18 +209,18 @@ class Evaluator(Node):
         while self.now == 0.0 or self.offset is None or not self.client.server_is_ready():
             rclpy.spin_once(self, timeout_sec=0.5)
             if time.monotonic() > limit:
-                raise SystemExit('Symulacja albo rozwiązanie nie wystartowało w 90 s (patrz logi).')
+                raise SystemExit('The simulation or the solution did not start within 90 s (see the logs).')
         self.spin_for(3.0)
-        path = os.path.join(self.out, f'{self.label}_przejazdy.jsonl')
-        for f in (path, path.replace('_przejazdy', '_odrzucone')):
+        path = os.path.join(self.out, f'{self.label}_runs.jsonl')
+        for f in (path, path.replace('_runs', '_rejected')):
             open(f, 'w').close()
         good = n = 0
         while n < self.attempts:
-            # każdy przejazd zaczyna się na czerwonym, co najmniej 8 s przed zielonym
+            # every run starts on red, at least 8 s before green
             while self.truth[-1]['pedestrian_light'] != 'RED' or \
                     self.truth[-1]['pedestrian_light_remaining'] < 10.0:
                 rclpy.spin_once(self, timeout_sec=0.5)
-            self.settle_until = self.now + 2.0       # skok pozy nie jest błędem lokalizacji
+            self.settle_until = self.now + 2.0       # the pose jump is not a localization error
             self.reset_pub.publish(Empty())
             self.spin_for(2.0)
             self.events.clear()
@@ -228,9 +228,9 @@ class Evaluator(Node):
             handle = self.wait_for(self.client.send_goal_async(
                 CrossStreet.Goal(target=Point(x=0.0, y=6.0), timeout=float(self.timeout))))
             if not handle.accepted:
-                self.get_logger().error('cel odrzucony')
+                self.get_logger().error('goal rejected')
                 continue
-            # bezpiecznik: gdy robot utknie na jezdni albo przed celem, przejazd jest przerywany
+            # safety net: the run is stopped if the robot gets stuck on the road or before the goal
             future = handle.get_result_async()
             while not future.done() and self.now < start + self.timeout + 60:
                 rclpy.spin_once(self, timeout_sec=0.5)
@@ -239,16 +239,16 @@ class Evaluator(Node):
             row = self.summary(n + 1, start, result)
             row['rtf'] = round((self.now - start) / (time.monotonic() - wall), 2)
             if row['rtf'] < 0.9:
-                # zwolniona symulacja daje robotowi więcej czasu na obliczenia: powtórka
-                with open(path.replace('_przejazdy', '_odrzucone'), 'a') as f:
+                # a slowed-down simulation gives the robot more time to compute: repeat the run
+                with open(path.replace('_runs', '_rejected'), 'a') as f:
                     f.write(json.dumps(row, ensure_ascii=False) + '\n')
                 continue
             n += 1
-            good += row['sukces']
+            good += row['success']
             with open(path, 'a') as f:
                 f.write(json.dumps(row, ensure_ascii=False) + '\n')
             self.get_logger().info(f'[{self.label}] {n}/{self.attempts}: '
-                                   f'{"OK" if row["sukces"] else "BŁĄD"}  razem {good}/{n}  {row}')
+                                   f'{"OK" if row["success"] else "FAIL"}  total {good}/{n}  {row}')
             self.save_perception()
         self.reset_pub.publish(Empty())
         self.spin_for(0.5)
@@ -259,29 +259,29 @@ class Evaluator(Node):
         hits = [e for e in ev if e['type'] == 'collision']
         road = [e for e in hits if abs(e['robot']['y']) < 3.5]
         row = {
-            'nr': n, 't': round(start, 1),
-            'sukces': bool(crossed and crossed[-1]['result'] == 'SUCCESS'
+            'run': n, 't': round(start, 1),
+            'success': bool(crossed and crossed[-1]['result'] == 'SUCCESS'
                            and any(e['type'] == 'goal_reached' for e in ev) and not hits),
-            'auto': sum(e['with'] == 'car' for e in hits),
-            'auto_na_czerwonym': sum(e.get('red_runner', False) for e in hits),
-            'pieszy_jezdnia': sum(e['with'] == 'pedestrian' for e in road),
-            'pieszy_chodnik': sum(e['with'] == 'pedestrian' for e in hits if e not in road),
-            'naruszenia': [e['violation'] for e in ev if e['type'] == 'violation'],
-            'wjazd_na_migajacym': sum(e['type'] == 'warning' for e in ev),
+            'car_hits': sum(e['with'] == 'car' for e in hits),
+            'red_runner_hits': sum(e.get('red_runner', False) for e in hits),
+            'pedestrian_road': sum(e['with'] == 'pedestrian' for e in road),
+            'pedestrian_sidewalk': sum(e['with'] == 'pedestrian' for e in hits if e not in road),
+            'violations': [e['violation'] for e in ev if e['type'] == 'violation'],
+            'entered_on_blinking': sum(e['type'] == 'warning' for e in ev),
             'near_miss': [round(e['distance'], 2) for e in ev if e['type'] == 'near_miss'],
-            'wjazdy': sum(e['type'] == 'entered_road' for e in ev),
-            'wycofania': sum(e['type'] == 'aborted' for e in ev),
-            'rozpedzone_auta': sum(e['type'] == 'red_runner_at_crosswalk' for e in ev),
-            'czas_na_jezdni': round(crossed[-1]['time_on_road'], 2) if crossed else None,
-            'kolizje': hits,
+            'entries': sum(e['type'] == 'entered_road' for e in ev),
+            'retreats': sum(e['type'] == 'aborted' for e in ev),
+            'red_runners': sum(e['type'] == 'red_runner_at_crosswalk' for e in ev),
+            'time_on_road': round(crossed[-1]['time_on_road'], 2) if crossed else None,
+            'collisions': hits,
         }
-        if not crossed:                  # gdzie wszystko stało, gdy robot nie przejechał
-            row['stan_koncowy'] = self.truth[-1]
+        if not crossed:                  # where everything was when the robot did not cross
+            row['final_state'] = self.truth[-1]
         if result:
-            row.update(wynik_akcji=result.message, azyl=result.used_refuge,
-                       czekanie=round(result.wait_time, 1), czas=round(self.now - start, 1))
+            row.update(action_result=result.message, refuge=result.used_refuge,
+                       wait_time=round(result.wait_time, 1), total_time=round(self.now - start, 1))
         else:
-            row['wynik_akcji'] = 'przekroczony czas'
+            row['action_result'] = 'timed out'
         return row
 
     def save_perception(self):
@@ -289,20 +289,20 @@ class Evaluator(Node):
             if not v:
                 return None
             v = sorted(v)
-            return {'n': len(v), 'srednia': round(sum(v) / len(v), 4),
-                    'mediana': round(v[len(v) // 2], 4), 'p95': round(v[int(0.95 * len(v))], 4),
-                    'min': round(v[0], 4), 'maks': round(v[-1], 4)}
+            return {'n': len(v), 'mean': round(sum(v) / len(v), 4),
+                    'median': round(v[len(v) // 2], 4), 'p95': round(v[int(0.95 * len(v))], 4),
+                    'min': round(v[0], 4), 'max': round(v[-1], 4)}
         data = {
-            'swiatlo': dict(self.light_pairs), 'falszywe_zielone': self.false_green,
-            'lokalizacja': {k: {'polozenie_m': stats([e[0] for e in v]),
-                                'kurs_rad': stats([e[1] for e in v])} for k, v in self.loc_err.items()},
-            'auta': {'pierwsze_wykrycie_m': stats([e['pierwsze_wykrycie'] for e in self.car_err
-                                                   if 'pierwsze_wykrycie' in e]),
-                     'blad_polozenia_m': stats([e['polozenie'] for e in self.car_err if 'polozenie' in e]),
-                     'blad_predkosci_ms': stats([e['predkosc'] for e in self.car_err if 'predkosc' in e])},
-            'piesi': {'blad_polozenia_m': stats(self.ped_err), **self.ped_count},
+            'light': dict(self.light_pairs), 'false_green': self.false_green,
+            'localization': {k: {'position_m': stats([e[0] for e in v]),
+                                'heading_rad': stats([e[1] for e in v])} for k, v in self.loc_err.items()},
+            'cars': {'first_detection_m': stats([e['first_detection'] for e in self.car_err
+                                                   if 'first_detection' in e]),
+                     'position_error_m': stats([e['position'] for e in self.car_err if 'position' in e]),
+                     'speed_error_ms': stats([e['speed_error'] for e in self.car_err if 'speed_error' in e])},
+            'pedestrians': {'position_error_m': stats(self.ped_err), **self.ped_count},
         }
-        with open(os.path.join(self.out, f'{self.label}_percepcja.json'), 'w') as f:
+        with open(os.path.join(self.out, f'{self.label}_perception.json'), 'w') as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
 
 

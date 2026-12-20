@@ -1,7 +1,7 @@
-"""Serwer akcji /cross_street: automat stanów i jedyne źródło /cmd_vel.
+"""Action server /cross_street: the state machine and the only source of /cmd_vel.
 
-Pętla sterowania nie ma własnego zegara: wykonuje się po każdej pozie z EKF (30 Hz czasu
-symulacji), więc działa tak samo, gdy symulacja zwolni.
+The control loop has no clock of its own: it runs after every EKF pose (30 Hz of simulation
+time), so it behaves the same when the simulation slows down.
 """
 
 import math
@@ -28,9 +28,9 @@ from .localization import Localization, stamp_to_sec, wrap
 
 LIGHT_NAMES = {TrafficLight.UNKNOWN: 'UNKNOWN', TrafficLight.RED: 'RED',
                TrafficLight.GREEN: 'GREEN', TrafficLight.BLINKING: 'BLINKING'}
-IDLE, APPROACH, WAIT, CROSS, DEPART = 'POSTÓJ', 'PODJAZD', 'CZEKANIE', 'PRZEJAZD', 'DOJAZD'
+IDLE, APPROACH, WAIT, CROSS, DEPART = 'IDLE', 'APPROACH', 'WAITING', 'CROSSING', 'DEPARTING'
 NORTH = math.pi / 2
-STALE = 0.5              # [s] starsze dane z lidaru nie wystarczą do wjazdu
+STALE = 0.5              # [s] older lidar data is not good enough to enter the road
 
 
 class CrossingServer(Node):
@@ -39,9 +39,9 @@ class CrossingServer(Node):
         self.p = policy.Params()
         for name, value in vars(self.p).items():
             setattr(self.p, name, self.declare_parameter(name, value).value)
-        # full = pełne rozwiązanie. Punkty odniesienia do porównań:
-        # naive = zielone, więc jedź, bez patrzenia na auta;
-        # look = sprawdź auta przed wjazdem, potem jedź bez zmiany decyzji (bez azylu i wycofania)
+        # full = complete solution. Baselines for comparison:
+        # naive = green, so go, without looking at cars;
+        # look = check for cars before entering, then go without changing the decision (no refuge, no retreat)
         self.mode = self.declare_parameter('mode', 'full').value
         self.lane_x = self.declare_parameter('lane_x', 1.0).value
 
@@ -73,9 +73,9 @@ class CrossingServer(Node):
         ActionServer(self, CrossStreet, '/cross_street', self.execute,
                      goal_callback=self.on_goal, cancel_callback=lambda _: CancelResponse.ACCEPT,
                      callback_group=group)
-        self.get_logger().info(f'gotowy, tryb: {self.mode}')
+        self.get_logger().info(f'ready, mode: {self.mode}')
 
-    # ---------------------------------------------------------------- wejścia
+    # ---------------------------------------------------------------- inputs
     def on_scene(self, msg):
         self.scene, self.scene_t = msg, stamp_to_sec(msg.header.stamp)
 
@@ -84,15 +84,15 @@ class CrossingServer(Node):
         self.light_age = (msg.age_min, msg.age_max) if msg.age_min >= 0 else None
 
     def on_reset(self, _):
-        """Symulator przenosi robota i po ok. 0.3 s publikuje nowe world->odom."""
+        """The simulator moves the robot and publishes a new world->odom after about 0.3 s."""
         self.reseed_anchor = self.loc.anchor_count
         with self.lock:
             if self.state != IDLE:
-                self.finish(False, 'reset symulacji')
+                self.finish(False, 'simulation reset')
         self.stop()
 
     def on_wheel_odom(self, msg):
-        """Po resecie EKF zaczyna od pozy kół, do której zakotwiczono world->odom."""
+        """After a reset the EKF restarts from the wheel pose that world->odom is anchored to."""
         if self.reseed_anchor is None or self.loc.anchor_count <= self.reseed_anchor:
             return
         self.reseed_anchor = None
@@ -107,7 +107,7 @@ class CrossingServer(Node):
         if self.state != IDLE and time.monotonic() - self.last_pose_wall > 0.5:
             self.stop()
 
-    # ------------------------------------------------------------------ akcja
+    # ------------------------------------------------------------------ action
     def on_goal(self, goal):
         ok = self.state == IDLE and goal.target.y > street.ROAD_HALF + 0.5
         return GoalResponse.ACCEPT if ok else GoalResponse.REJECT
@@ -124,11 +124,11 @@ class CrossingServer(Node):
         feedback = CrossStreet.Feedback()
         while not self.done.wait(0.2):
             if handle.is_cancel_requested and abs(self.pose[1]) > street.ROAD_HALF + 0.3:
-                with self.lock:          # na jezdni nie przerywam: najpierw zjazd
-                    self.finish(False, 'anulowano')
+                with self.lock:          # no abort on the road: leave it first
+                    self.finish(False, 'cancelled')
             elif timeout > 0 and self.t - self.stats['t0'] > timeout and self.state in (APPROACH, WAIT):
                 with self.lock:
-                    self.finish(False, 'limit czasu')
+                    self.finish(False, 'time limit')
             feedback.state = f'{self.state} {self.maneuver}'.strip()
             feedback.light = self.light
             if self.pose:
@@ -155,7 +155,7 @@ class CrossingServer(Node):
         self.stop()
         self.done.set()
 
-    # -------------------------------------------------------------- sterowanie
+    # -------------------------------------------------------------- control
     def stop(self):
         self.send(0.0, 0.0)
 
@@ -178,7 +178,7 @@ class CrossingServer(Node):
                                         f'{self.v:.2f}|{self.x_lane:.2f}|{self.stats["retreats"]}'))
 
     def predicted_pedestrians(self):
-        """Piesi (N, 4) przesunięci do bieżącej chwili."""
+        """Pedestrians (N, 4) moved forward to the current time."""
         if self.scene is None:
             return np.zeros((0, 4))
         dt = min(0.5, max(0.0, self.t - self.scene_t) + 0.05)
@@ -203,7 +203,7 @@ class CrossingServer(Node):
         return (99.0, 99.0) if self.mode == 'naive' else tuple(self.scene.visible_range)
 
     def approach(self, peds):
-        """Dojazd na miejsce czekania za pieszymi."""
+        """Drive to the waiting spot behind the pedestrians."""
         if self.try_enter(peds):
             return
         x, y, yaw = self.pose
@@ -214,21 +214,21 @@ class CrossingServer(Node):
             self.stop()
             return
         if self.light != 'GREEN' and avoid.someone_passing(self.pose, peds):
-            self.stop()                 # do zielonego jest czas, pierwszeństwo mają ludzie
+            self.stop()                 # there is time until green, people go first
             return
         v, w = 0.0, 0.0
-        if not (self.light == 'GREEN' and abs(x) < 1.5):       # zielone: już tylko ustaw się prosto
+        if not (self.light == 'GREEN' and abs(x) < 1.5):       # green: only straighten up
             v, w = avoid.sidewalk_motion(self.pose, self.wait_point, peds, side=-1)
         if v == 0.0 and (w == 0.0 or self.light == 'GREEN'):
             w = avoid.turn_in_place(self.pose, NORTH, peds)
         self.send(v, w)
 
     def wait(self, peds):
-        """Postój przodem do przejścia, aż wjazd będzie dozwolony i bezpieczny."""
+        """Stand facing the crossing until entering is allowed and safe."""
         if self.try_enter(peds):
             return
         if self.light == 'RED' and math.dist((self.p.queue_x, self.p.queue_y), self.pose[:2]) > 1.0:
-            self.state, self.wait_point = APPROACH, None        # nie stój przy krawężniku
+            self.state, self.wait_point = APPROACH, None        # do not stand at the curb
         self.send(0.0, avoid.turn_in_place(self.pose, NORTH, peds))
 
     def try_enter(self, peds):
@@ -248,16 +248,16 @@ class CrossingServer(Node):
                                   self.visible(), self.p)
         if go:
             self.state = CROSS
-            self.x_lane = min(1.4, max(-0.4, x))       # start na wprost, potem płynnie na swój tor
+            self.x_lane = min(1.4, max(-0.4, x))       # start straight ahead, then move smoothly to own path
             self.ped_speed = self.p.v_max
             self.cross(peds)
         return go
 
     def cross(self, peds):
-        """Na jezdni: co krok wybieram na nowo przejazd, azyl albo wycofanie."""
+        """On the road: choose again at every step between going on, the refuge and a retreat."""
         x, y, yaw = self.pose
         threats = self.threats()
-        lag = 0.10                                     # poza za chwilę, gdy zadziała napęd
+        lag = 0.10                                     # pose a moment later, when the drive responds
         y_now = y + self.v * lag
         on_road = y > -street.ROAD_HALF
         if self.mode != 'full':
@@ -265,7 +265,7 @@ class CrossingServer(Node):
         elif not on_road and self.v < 0.8 and not policy.may_enter(
                 y, self.v, 'GREEN' if self.light == 'UNKNOWN' else self.light, self.age_now(),
                 threats, self.visible(), self.p):
-            self.state, self.maneuver = WAIT, ''       # jeszcze nie wjechał, więc czeka dalej
+            self.state, self.maneuver = WAIT, ''       # not on the road yet, so keep waiting
             self.stop()
             return
         elif not on_road and self.v < 0.8 and avoid.someone_crossing_path(self.pose, peds):
@@ -281,7 +281,7 @@ class CrossingServer(Node):
         if abs(v) > 0.05:
             self.x_lane += max(-0.02, min(0.02, lane - self.x_lane))
         if kind == policy.GO:
-            self.ped_speed += 0.2 * (max(0.5, abs(v)) - self.ped_speed)     # wolniejszy przez pieszych
+            self.ped_speed += 0.2 * (max(0.5, abs(v)) - self.ped_speed)     # slower because of pedestrians
 
         steer = math.asin(max(-0.35, min(0.35, 1.0 * (x - self.x_lane) / max(0.6, abs(self.v)))))
         yaw_ref = NORTH + (steer if v >= 0 else -steer)
@@ -302,9 +302,9 @@ class CrossingServer(Node):
             self.state, self.maneuver = DEPART, ''
 
     def depart(self, peds):
-        """Północny chodnik: dojazd do celu między pieszymi."""
+        """North sidewalk: drive to the goal between pedestrians."""
         if math.dist(self.pose[:2], self.target) < 0.25:
-            self.finish(True, 'cel osiągnięty')
+            self.finish(True, 'goal reached')
             return
         self.send(*avoid.sidewalk_motion(self.pose, self.target, peds, side=1))
 

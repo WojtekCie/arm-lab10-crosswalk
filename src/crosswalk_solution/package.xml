@@ -2,7 +2,7 @@
 <package format="3">
   <name>crosswalk_solution</name>
   <version>0.1.0</version>
-  <description>Robot kurierski na przejściu: światła, śledzenie, decyzje, akcja /cross_street (Lab 10 ARM).</description>
+  <description>Delivery robot at a crossing: traffic light, tracking, decisions, action /cross_street (Lab 10 ARM).</description>
   <maintainer email="WojtekCie@users.noreply.github.com">Wojciech</maintainer>
   <license>MIT</license>
   <exec_depend>rclpy</exec_depend>

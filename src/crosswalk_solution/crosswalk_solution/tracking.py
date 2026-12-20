@@ -1,8 +1,8 @@
-"""Wykrywanie i śledzenie pieszych oraz samochodów w chmurze punktów. Bez ROS-a.
+"""Detection and tracking of pedestrians and cars in a point cloud. No ROS here.
 
-Samochody: punkty nad jezdnią dzielę na pasy i grupuję w jednym wymiarze (wzdłuż ulicy),
-śledzę przedni zderzak filtrem Kalmana o stanie [położenie, prędkość, przyspieszenie].
-Piesi: DBSCAN w rzucie z góry, filtr Kalmana o stałej prędkości, przypisanie węgierskie.
+Cars: points above the road are split into lanes and grouped in one dimension (along the street);
+a Kalman filter with state [position, speed, acceleration] tracks the front bumper.
+Pedestrians: DBSCAN in top view, constant-velocity Kalman filter, Hungarian assignment.
 """
 
 import math
@@ -13,14 +13,13 @@ from sklearn.cluster import DBSCAN
 
 from . import street
 
-MIN_HEIGHT = 0.12            # [m] niżej jest jezdnia i obniżony krawężnik
-CAR_GAP = 2.0                # [m] większa przerwa wzdłuż pasa rozdziela samochody
-NEW_CAR_SPEED = 16.0         # [m/s] zakładana prędkość auta widzianego pierwszy raz
-PED_RADIUS = 0.12            # [m] lidar widzi bliższą stronę człowieka, środek jest dalej
+MIN_HEIGHT = 0.12            # [m] below this: road surface and lowered curb
+CAR_GAP = 2.0                # [m] a larger gap along the lane separates cars
+PED_RADIUS = 0.12            # [m] the lidar sees the near side of a person, the center is farther
 
 
 class CarTrack:
-    """Przedni zderzak auta: Kalman [s, v, a] w kierunku jazdy pasa."""
+    """Front bumper of a car: Kalman [s, v, a] along the driving direction of its lane."""
 
     def __init__(self, track_id, lane, front, rear, t):
         self.id, self.lane, self.rear, self.t = track_id, lane, rear, t
@@ -35,7 +34,7 @@ class CarTrack:
         F = np.array([[1, dt, dt * dt / 2], [0, 1, dt], [0, 0, 1.0]])
         g = np.array([dt ** 3 / 6, dt * dt / 2, dt])
         self.x = F @ self.x
-        self.P = F @ self.P @ F.T + np.outer(g, g) * 12.0 ** 2     # zmiana hamowania: do ok. 12 m/s^3
+        self.P = F @ self.P @ F.T + np.outer(g, g) * 12.0 ** 2     # change of braking: up to about 12 m/s^3
         self.rear += self.x[1] * dt
         self.t = t
 
@@ -56,7 +55,7 @@ class CarTrack:
 
 
 class PedestrianTrack:
-    """Kalman o stałej prędkości, stan [x, y, vx, vy]."""
+    """Constant-velocity Kalman filter, state [x, y, vx, vy]."""
 
     def __init__(self, track_id, pos, t):
         self.id, self.t = track_id, t
@@ -85,7 +84,7 @@ class PedestrianTrack:
 
 
 def lane_clusters(s, gap=CAR_GAP):
-    """Grupy punktów wzdłuż pasa: lista (przód, tył, liczba punktów)."""
+    """Groups of points along a lane: list of (front, rear, number of points)."""
     s = np.sort(s)
     groups = np.split(s, np.flatnonzero(np.diff(s) > gap) + 1)
     return [(g[-1], g[0], len(g)) for g in groups if len(g) >= 3]
@@ -101,7 +100,7 @@ class SceneTracker:
         return self._next_id
 
     def update(self, t, points, sensor_xy):
-        """points: (N, 3) w ramce world; sensor_xy: położenie lidaru."""
+        """points: (N, 3) in the world frame; sensor_xy: lidar position."""
         for track in self.cars + self.pedestrians:
             track.predict(t)
         z = points[:, 2]
@@ -110,7 +109,7 @@ class SceneTracker:
         is_car = self._update_cars(t, points)
         self._update_pedestrians(t, points[~is_car], np.asarray(sensor_xy))
 
-    # -------------------------------------------------------------- samochody
+    # -------------------------------------------------------------- cars
     def _update_cars(self, t, pts):
         is_car = np.zeros(len(pts), bool)
         for lane in (0, 1):
@@ -118,9 +117,9 @@ class SceneTracker:
             in_lane = np.abs(pts[:, 1] - y0) < 1.35
             s = d * pts[:, 0]
             tracks = [c for c in self.cars if c.lane == lane]
-            # poza pasami dla pieszych po jezdni jeżdżą tylko auta
+            # outside the zebra crossing only cars are on the road
             mine = in_lane & (np.abs(s) > street.CROSSWALK_HALF + 0.5)
-            # na przejściu: tylko punkty wewnątrz auta, które już śledzę
+            # on the crossing: only points inside a car that is already tracked
             for c in tracks:
                 if c.hits >= 2:
                     mine |= in_lane & (s > c.rear - 0.5) & (s < c.x[0] + 0.5)
@@ -134,18 +133,18 @@ class SceneTracker:
                         tracks[i].update(found[j][0], found[j][1])
                         found[j] = None
             for f in found:
-                if f is not None and f[1] < 8.0:        # auto, które już przejechało, pomijam
+                if f is not None and f[1] < 8.0:        # skip a car that has already passed
                     self.cars.append(CarTrack(self._new_id(), lane, f[0], f[1], t))
         self.cars = [c for c in self.cars
                      if t - c.last_seen < (0.45 if c.hits >= 3 else 0.15) and c.rear < 12.0]
         return is_car
 
-    # ----------------------------------------------------------------- piesi
+    # ----------------------------------------------------------------- pedestrians
     def _update_pedestrians(self, t, pts, sensor):
         keep = (pts[:, 2] < 1.9) & (np.abs(pts[:, 0]) < 14.0)
         for px, py in street.POLES:
             keep &= np.hypot(pts[:, 0] - px, pts[:, 1] - py) > 0.3
-        keep &= np.hypot(*(pts[:, :2] - sensor).T) > 0.45       # własna obudowa
+        keep &= np.hypot(*(pts[:, :2] - sensor).T) > 0.45       # own body
         found = self._pedestrian_centers(pts[keep][:, :2], sensor)
         tracks = self.pedestrians
         used = set()
@@ -173,9 +172,9 @@ class SceneTracker:
             axis = np.linalg.svd(span, full_matrices=False)[2][0]
             along = span @ axis
             length = along.max() - along.min()
-            if length > 3.0:            # ściana albo auto, nie człowiek
+            if length > 3.0:            # a wall or a car, not a person
                 continue
-            n = max(1, round(length / 0.7))      # kilka osób obok siebie
+            n = max(1, round(length / 0.7))      # several people side by side
             edges = np.linspace(along.min(), along.max() + 1e-6, n + 1)
             for a, b in zip(edges[:-1], edges[1:]):
                 part = c[(along >= a) & (along < b)]
@@ -187,11 +186,11 @@ class SceneTracker:
 
 
 def visible_range(lane, sensor_xy, yaw, ranges, cars, max_range=29.0, step=1.0):
-    """Do jakiej odległości wzdłuż pasa (pod prąd) lidar widzi jezdnię.
+    """How far along the lane (against the traffic) the lidar sees the road.
 
-    ranges: najbliższa przeszkoda w 900 kierunkach z dwóch środkowych warstw lidaru (inf = pusto).
-    Punkt pasa jest zasłonięty, gdy zasłonięte są trzy promienie: środek pasa i ±0.8 m.
-    Znane auto kończy sprawdzanie: ukryty samochód nie może przez nie przejechać.
+    ranges: nearest obstacle in 900 directions, from one lidar ring just above the horizon (inf = empty).
+    A lane point is hidden when three rays are blocked: the lane center and ±0.8 m.
+    A known car ends the check: a hidden car cannot drive through it.
     """
     d, y = street.LANE_DIR[lane], street.LANE_Y[lane]
     s0 = d * sensor_xy[0]

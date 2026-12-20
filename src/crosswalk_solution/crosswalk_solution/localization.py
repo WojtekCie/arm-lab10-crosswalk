@@ -1,7 +1,7 @@
-"""Poza robota w ramce world dla dowolnego stempla czasu.
+"""Robot pose in the world frame for any time stamp.
 
-Składa T(world->odom) z /tf_static z pozą z filtru EKF (/odometry/filtered). Trzyma krótką
-historię, żeby obraz i chmurę punktów przeliczać z pozą z chwili pomiaru, a nie z "teraz".
+Combines T(world->odom) from /tf_static with the EKF pose (/odometry/filtered). Keeps a short
+history, so that images and point clouds use the pose at measurement time, not the one "now".
 """
 
 import math
@@ -27,7 +27,7 @@ def wrap(a):
 
 
 def matrix(translation, rotation):
-    """Macierz 4x4 z wiadomości ROS (Vector3 + Quaternion)."""
+    """4x4 matrix from ROS messages (Vector3 + Quaternion)."""
     x, y, z, w = rotation.x, rotation.y, rotation.z, rotation.w
     T = np.eye(4)
     T[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
@@ -43,12 +43,12 @@ def pose_matrix(x, y, yaw):
 
 
 class Localization:
-    """Dołącza się do podanego node'a. on_pose(t, (x, y, yaw), v, w) po każdej pozie z EKF."""
+    """Attaches to the given node. Calls on_pose(t, (x, y, yaw), v, w) after every EKF pose."""
 
     def __init__(self, node, on_pose=None, topic='/odometry/filtered'):
         self.on_pose = on_pose
-        self.static = {}                        # ramka -> (rodzic, T)
-        self.history = deque(maxlen=90)         # ok. 3 s: (t, x, y, yaw) w odom
+        self.static = {}                        # frame -> (parent, T)
+        self.history = deque(maxlen=90)         # about 3 s: (t, x, y, yaw) in odom
         self.anchor_count = 0
         qos = QoSProfile(depth=20, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          reliability=ReliabilityPolicy.RELIABLE)
@@ -79,7 +79,7 @@ class Localization:
         return T[0, 3], T[1, 3], math.atan2(T[1, 0], T[0, 0])
 
     def at(self, t, max_age=0.3):
-        """Poza (x, y, yaw) w chwili t: interpolacja, a tuż za końcem historii ekstrapolacja."""
+        """Pose (x, y, yaw) at time t: interpolated, or extrapolated just past the end of the history."""
         h = self.history
         if len(h) < 2 or t < h[0][0] or t > h[-1][0] + max_age:
             return None
@@ -90,7 +90,7 @@ class Localization:
                            a[3] + k * wrap(b[3] - a[3])))
 
     def base_to(self, frame):
-        """Stałe przekształcenie base_footprint -> frame (z URDF) albo None."""
+        """Fixed transform base_footprint -> frame (from the URDF) or None."""
         T = np.eye(4)
         while frame != 'base_footprint':
             if frame not in self.static:

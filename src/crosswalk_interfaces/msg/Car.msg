@@ -1,9 +1,9 @@
-# Samochód. Współrzędne wzdłuż kierunku jazdy jego pasa, 0 = środek przejścia.
+# A car. Coordinates along the driving direction of its lane, 0 = middle of the crossing.
 uint32 id
-uint8 lane          # 0: pas y<0, jazda w +x;  1: pas y>0, jazda w -x
-float32 front       # [m] położenie przedniego zderzaka
-float32 rear        # [m] najdalszy widziany punkt z tyłu
+uint8 lane          # 0: lane y<0, driving in +x;  1: lane y>0, driving in -x
+float32 front       # [m] position of the front bumper
+float32 rear        # [m] rearmost visible point
 float32 speed       # [m/s]
-float32 speed_std   # [m/s] niepewność prędkości
+float32 speed_std   # [m/s] speed uncertainty
 float32 accel       # [m/s^2]
-uint16 hits         # liczba skanów, w których auto było widziane
+uint16 hits         # number of scans in which the car was seen

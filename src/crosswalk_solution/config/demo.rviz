@@ -36,7 +36,7 @@ Visualization Manager:
         Value: true
       Value: true
     - Class: rviz_default_plugins/MarkerArray
-      Name: Piesi i auta z lidaru
+      Name: Pedestrians and cars from lidar
       Enabled: true
       Topic:
         Value: /scene/markers
@@ -46,7 +46,7 @@ Visualization Manager:
         Depth: 5
       Value: true
     - Class: rviz_default_plugins/MarkerArray
-      Name: Mapa ulicy (tlo)
+      Name: Street map (background)
       Enabled: true
       Topic:
         Value: /debug/crosswalk/map_markers
@@ -56,7 +56,7 @@ Visualization Manager:
         Depth: 5
       Value: true
     - Class: rviz_default_plugins/Image
-      Name: Rozpoznane swiatlo
+      Name: recognized light
       Enabled: true
       Topic:
         Value: /traffic_light/image

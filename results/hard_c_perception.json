@@ -1,0 +1,91 @@
+{
+ "light": {
+  "RED->RED": 8114,
+  "RED->UNKNOWN": 1108,
+  "GREEN->RED": 19,
+  "GREEN->GREEN": 1514,
+  "GREEN->UNKNOWN": 142,
+  "GREEN_BLINKING->GREEN": 90,
+  "GREEN_BLINKING->GREEN_BLINKING": 493,
+  "RED->GREEN_BLINKING": 11,
+  "GREEN->GREEN_BLINKING": 535,
+  "GREEN_BLINKING->UNKNOWN": 2
+ },
+ "false_green": [],
+ "localization": {
+  "ekf": {
+   "position_m": {
+    "n": 30105,
+    "mean": 0.0064,
+    "median": 0.0031,
+    "p95": 0.0307,
+    "min": 0.0,
+    "max": 0.0508
+   },
+   "heading_rad": {
+    "n": 30105,
+    "mean": 0.0032,
+    "median": 0.0003,
+    "p95": 0.0174,
+    "min": 0.0,
+    "max": 0.1694
+   }
+  },
+  "odom": {
+   "position_m": {
+    "n": 29505,
+    "mean": 0.0456,
+    "median": 0.0033,
+    "p95": 0.2237,
+    "min": 0.0,
+    "max": 1.0308
+   },
+   "heading_rad": {
+    "n": 29505,
+    "mean": 0.0424,
+    "median": 0.007,
+    "p95": 0.2687,
+    "min": 0.0,
+    "max": 0.3907
+   }
+  }
+ },
+ "cars": {
+  "first_detection_m": {
+   "n": 42,
+   "mean": 27.0787,
+   "median": 28.4684,
+   "p95": 30.1342,
+   "min": 12.3211,
+   "max": 30.4459
+  },
+  "position_error_m": {
+   "n": 1495,
+   "mean": -0.1265,
+   "median": -0.086,
+   "p95": -0.0152,
+   "min": -2.0696,
+   "max": 0.7251
+  },
+  "speed_error_ms": {
+   "n": 1495,
+   "mean": -0.0044,
+   "median": -0.0656,
+   "p95": 1.3101,
+   "min": -4.022,
+   "max": 3.1793
+  }
+ },
+ "pedestrians": {
+  "position_error_m": {
+   "n": 22644,
+   "mean": 0.1174,
+   "median": 0.0979,
+   "p95": 0.2934,
+   "min": 0.001,
+   "max": 0.599
+  },
+  "all": 24203,
+  "detected": 22644
+ }
+}

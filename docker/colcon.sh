@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Buduje pakiety z src/ w kontenerze i uruchamia testy jednostkowe.
-# Wynik trafia do .build/ obok src/, więc kolejne kontenery go współdzielą.
+# Builds the packages from src/ in a container and runs the unit tests.
+# The output goes to .build/ next to src/, so later containers share it.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$REPO/.build"

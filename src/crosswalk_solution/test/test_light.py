@@ -9,7 +9,7 @@ R, G = (100.0, 80.0), (100.0, 93.0)
 
 def picture(lamp=None, background=(150, 170, 160), cover=None):
     img = np.full((200, 200, 3), background, np.uint8)
-    cv2.rectangle(img, (90, 66), (110, 107), (21, 20, 20), -1)          # obudowa
+    cv2.rectangle(img, (90, 66), (110, 107), (21, 20, 20), -1)          # housing
     if lamp == RED:
         cv2.circle(img, (100, 80), 5, (13, 20, 255), -1)
     if lamp == GREEN:
@@ -72,7 +72,7 @@ def test_hidden_onset_widens_age():
 def test_blinking_is_latched_until_red():
     f = LightFilter()
     t = feed(f, 0.0, RED, 1.0)
-    t = feed(f, t, GREEN, 3.0)          # zielone krótsze niż w planie: wystarczą dwa zgaśnięcia
+    t = feed(f, t, GREEN, 3.0)          # green shorter than in the plan: two dark gaps are enough
     for _ in range(2):
         t = feed(f, t, OFF, 0.5)
         t = feed(f, t, GREEN, 0.5)

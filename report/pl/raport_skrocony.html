@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Lab 10 – Robot kurierski na przejściu dla pieszych</title>
+<style>
+  @page { size: A4; margin: 12mm 14mm 11mm 14mm; }
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#d3d9e1; --accent:#1f5fa8; --bg2:#f2f5f9; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background:#fff; color:var(--ink); }
+  body { font-family: "Liberation Sans", Arial, sans-serif; font-size: 9.6pt; line-height: 1.38; }
+  h1 { font-size: 18pt; line-height: 1.15; margin: 0 0 1mm; color: var(--accent); }
+  .sub { color: var(--muted); font-size: 8.8pt; margin-bottom: 3mm; }
+  h2 { font-size: 12.5pt; margin: 4.5mm 0 1.5mm; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: .7mm; break-after: avoid; }
+  p { margin: 0 0 1.7mm; }
+  ol, ul { margin: 0 0 1.8mm; padding-left: 5.2mm; }
+  li { margin: 0 0 .8mm; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8pt; }
+  a { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 8.7pt; margin: 1mm 0 2.2mm; }
+  th, td { border-bottom: .6px solid var(--line); padding: .85mm 1.5mm; vertical-align: top; text-align: left; }
+  th { background: var(--bg2); border-bottom: 1px solid #b9c3cf; }
+  tr { break-inside: avoid; }
+  .num td:nth-child(n+2), .num th:nth-child(n+2) { text-align: right; }
+  .num td { white-space: nowrap; }
+  figure { margin: 1.5mm 0 2.5mm; break-inside: avoid; }
+  figure img { width: 100%; display: block; }
+  figcaption { color: var(--muted); font-size: 8.3pt; margin-top: .8mm; }
+  .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: center; margin-bottom: 1mm; }
+  .hero figure { margin: 0; }
+  .hero img { border-radius: 2mm; }
+  .box { background: var(--bg2); border-left: 3px solid var(--accent); padding: 2.2mm 3mm; }
+  .box p:last-child { margin: 0; }
+  .charts img { width: 76%; margin: 0 auto; }
+  .page { break-before: page; } .page h2:first-child { margin-top: 0; }
+</style>
+</head>
+<body>
+<h1>Robot kurierski na przejściu dla pieszych</h1>
+<div class="sub">Autonomiczne roboty mobilne, Lab 10 · ROS 2 Jazzy, Gazebo Harmonic · <a href="https://github.com/WojtekCie/arm-lab10-crosswalk">github.com/WojtekCie/arm-lab10-crosswalk</a></div>
+<div class="hero">
+<figure><a href="https://github.com/WojtekCie/arm-lab10-crosswalk/blob/main/media/demo.mp4"><img src="img/demo.jpg" alt="Kadr z filmu"></a>
+<figcaption>Robot czeka między pasami, aż przejedzie auto, które jedzie 45 km/h na czerwonym. Kliknięcie otwiera film.</figcaption></figure>
+<div class="box"><p><b>Wynik</b></p><p><b>210 z 216</b> przejazdów udanych.</p><p><b>0 potrąceń przez auto</b>, choć 168 razy ktoś przejechał na czerwonym.</p><p><b>0 wjazdów</b> na migającym lub czerwonym i 0 kontaktów z pieszym na jezdni.</p><p>6 nieudanych przejazdów to przekroczony czas lub kontakt z pieszym na chodniku.</p></div>
+</div>
+
+<h2>1. Cel i założenia</h2>
+<p>Robot ma przejechać z południowego chodnika (0; −5,2) na północny (0; 6) przez przejście z sygnalizacją: wjechać tylko na ciągłym zielonym, trzymać się pasów i nie zderzyć się z pieszym ani z autem. Najtrudniejsze są auta, które jadą na czerwonym i nie hamują dla robota.</p>
+<ul>
+  <li><b>Znana mapa:</b> położenie jezdni, pasów i sygnalizatora oraz czasy świateł są w instrukcji.</li>
+  <li><b>Tylko czujniki robota:</b> kamera, lidar 3D, IMU i koła. Rozwiązanie nie subskrybuje <code>/debug/</code>, robi to tylko osobny node liczący wyniki.</li>
+  <li><b>Ograniczenia:</b> robot jedzie do 1,6 m/s, więc przejazd trwa ok. 5 s. Auto jadące 14 m/s pokonuje cały zasięg lidaru (30 m) w ok. 2 s.</li>
+</ul>
+<p>Wniosek z tych liczb: <b>przed wjazdem nie da się upewnić, że cały przejazd będzie bezpieczny</b>, więc robot musi umieć zmienić decyzję już na jezdni.</p>
+
+<h2>2. Strategia działania</h2>
+<ul>
+  <li><b>Lokalizacja.</b> Filtr EKF łączy prędkość z kół z prędkością kątową z IMU, a pozę startową podaje symulator. Na 11 m trasy błąd nie przekroczył 5,1 cm (IMU w symulacji nie ma szumu).</li>
+  <li><b>Światło.</b> Robot rzutuje lampy z mapy na obraz i w małym wycinku szuka plamy właściwego koloru (HSV). Automat czasowy wykrywa miganie i liczy wiek zielonego od zmiany z czerwonego. Bez pewnego, świeżego zielonego robot nie wjeżdża.</li>
+  <li><b>Auta i piesi.</b> Punkty nad jezdnią poza pasami to auta: filtr Kalmana śledzi ich położenie, prędkość i hamowanie. Pieszych wydziela DBSCAN i też śledzi filtr Kalmana. Robot sprawdza również, jak daleko widać każdy pas.</li>
+  <li><b>Decyzja.</b> 30 razy na sekundę krótka symulacja wybiera pierwszą bezpieczną możliwość: <b>przejedź</b>, <b>stań w azylu</b> między pasami albo <b>wycofaj się</b>. Na pasie ruchu robot nigdy nie staje z powodu auta.</li>
+  <li><b>Ludzie.</b> Robot czeka za grupą, rusza razem z nią i przewiduje ruch pieszych na 1,6 s, zachowując co najmniej 42 cm odstępu.</li>
+</ul>
+<figure><img src="img/strategia.svg" alt="Trzy możliwości robota" style="width:65%;margin:0 auto"><figcaption style="text-align:center">Trzy możliwości robota na jezdni. W azylu zostaje 24 cm do najszerszego auta.</figcaption></figure>
+
+<div class="page"><h2>3. Schematy i diagramy</h2>
+<figure><img src="img/architektura.svg" alt="Node'y i topici" style="width:88%;margin:0 auto"><figcaption>Node'y i topici. Niebieskie bloki to kod tego projektu, linia przerywana to pomiar, z którego robot nie korzysta.</figcaption></figure>
+<figure><img src="img/automat.svg" alt="Automat stanów" style="width:92%;margin:0 auto"><figcaption>Automat stanów serwera akcji <code>/cross_street</code>.</figcaption></figure>
+
+<h2>4. Wykorzystane narzędzia</h2>
+<table>
+<tr><th style="width:17%">Zadanie</th><th style="width:33%">Wybrane</th><th>Odrzucone i dlaczego</th></tr>
+<tr><td>Lokalizacja</td><td><code>robot_localization</code> (EKF)</td><td>AMCL: tłum i płaskie fasady psują dopasowanie, a dryf na 11 m jest mały</td></tr>
+<tr><td>Światła</td><td>OpenCV (HSV), <code>cv_bridge</code></td><td>YOLO: klasa „traffic light” nie podaje koloru</td></tr>
+<tr><td>Śledzenie</td><td>scikit-learn (DBSCAN), SciPy, NumPy</td><td>—</td></tr>
+<tr><td>Ruch</td><td>własny serwer akcji</td><td>Nav2 Collision Monitor: zatrzymuje robota także na pasie ruchu; ORCA: zakłada, że auta też ustępują</td></tr>
+<tr><td>Testy</td><td><code>arm_crosswalk_sim</code> (K. Młodzikowski), pytest, Docker</td><td>—</td></tr>
+</table>
+
+<h2>5. Wyniki</h2>
+<p>Przejazd jest udany, gdy sędzia symulacji zgłosił <code>SUCCESS</code>, robot dotarł do celu i nie było żadnej kolizji, także na chodniku. Pomiary zrobiłem na innych ziarnach losowych niż strojenie.</p>
+<table class="num"><tr><th>Scenariusz</th><th>Udane</th><th>Potrącenia przez auto</th><th>Przejazdy z kontaktem z pieszym (chodnik)</th><th>Auta na czerwonym</th><th>Przejazdy z azylem</th><th>Wycofania</th><th>Średni czas [s]</th></tr>
+<tr><td><code>easy</code></td><td>20 / 20</td><td>0</td><td>0</td><td>0</td><td>5</td><td>0</td><td>46</td></tr>
+<tr><td><code>default</code></td><td>51 / 52</td><td>0</td><td>1</td><td>24</td><td>7</td><td>1</td><td>51</td></tr>
+<tr><td><code>hard</code></td><td>87 / 92</td><td>0</td><td>2</td><td>91</td><td>26</td><td>7</td><td>67</td></tr>
+<tr><td><code>runner_test</code></td><td>52 / 52</td><td>0</td><td>0</td><td>53</td><td>13</td><td>3</td><td>35</td></tr>
+<tr><td><b>razem</b></td><td><b>210 / 216</b></td><td><b>0</b></td><td><b>3</b></td><td><b>168</b></td><td><b>51</b></td><td><b>11</b></td><td><b>53</b></td></tr></table>
+<div class="charts">
+<figure><img src="img/kolizje.svg" alt="Kolizje w trzech wersjach"><figcaption>Zderzenia z autem w trzech wersjach programu. W <code>runner_test</code> różnica jest istotna (test Fishera, p &lt; 0,01), w pozostałych potrąceń było za mało, by odróżnić wersję „sprawdź i jedź” od pełnej.</figcaption></figure>
+<figure><img src="img/droga_czas.svg" alt="Droga w czasie"><figcaption>Dwa przejazdy z filmu: czekanie w azylu, aż auto przejedzie (szare pole), i wycofanie przed autem jadącym 51 km/h.</figcaption></figure>
+</div>
+<p><b>Percepcja</b> (36 przejazdów): ani razu nie wzięła czerwonego za zielone (0 z 21 201 klatek), a auta wykrywała zwykle z ok. 28 m. W tłumie (<code>hard</code>) 24% klatek ciągłego zielonego uznała za miganie. To błąd bezpieczny, ale robot niepotrzebnie czeka.</p>
+
+<h2>6. Potencjalne ryzyka</h2>
+<table>
+<tr><th style="width:27%">Ryzyko</th><th style="width:37%">Co pokazał pomiar</th><th>Obejście</th></tr>
+<tr><td>Za późno wykryte auto</td><td>najgorszy przypadek: wykrycie dopiero z 3 m</td><td>azyl i wycofanie; ostrożny wjazd, gdy pasa nie widać</td></tr>
+<tr><td>Tłum zasłania lampę (fałszywe miganie)</td><td>5 z 92 przejazdów <code>hard</code> przekroczyło 150 s, najpewniej głównie z tego powodu</td><td>robot czeka na następne zielone; poprawka: ignorować miganie przez pierwsze 11 s zielonego (niezmierzona)</td></tr>
+<tr><td>Nieprzewidywalny pieszy</td><td>3 przejazdy z kontaktem na chodniku</td><td>czekanie za ludźmi i przepuszczanie idących</td></tr>
+<tr><td>Różnica między symulacją a ulicą</td><td>IMU bez szumu, piesi sami omijają robota</td><td>korekta pozy z lidaru, sieć do rozpoznawania świateł, ustępowanie pieszym</td></tr>
+</table>
+
+<h2>7. Wnioski</h2>
+<ul>
+  <li><b>Zielone światło nie wystarcza.</b> Wersja „zielone, więc jedź” została potrącona w 11 z 30 przejazdów <code>runner_test</code>, a pełna w żadnym z 52.</li>
+  <li><b>Najwięcej daje możliwość zmiany decyzji na jezdni.</b> Samo sprawdzenie pasów przed wjazdem to nadal 6 potrąceń na 30. Ceną jest czas: w <code>hard</code> średnio 67 s zamiast 42 s.</li>
+  <li><b>Najsłabszym punktem jest tłum</b>, który zasłania lampę i potrąca stojącego robota na chodniku.</li>
+  <li><b>Zero potrąceń nie oznacza zerowego ryzyka:</b> przy 216 próbach prawdziwa częstość może sięgać ok. 1,4% (95% ufności).</li>
+</ul></div>
+</body>
+</html>

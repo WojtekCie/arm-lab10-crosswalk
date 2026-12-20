@@ -1,0 +1,52 @@
+<svg viewBox="0 0 1000 268" xmlns="http://www.w3.org/2000/svg" font-family="Liberation Sans, Arial, sans-serif">
+  <defs>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f5fa8"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c43c3c"/></marker>
+  </defs>
+  <style>
+    .st{fill:#e3eefb;stroke:#1f5fa8;stroke-width:1.8}
+    .road{fill:#fff8e8;stroke:#c98a12;stroke-width:1.8}
+    .bad{fill:#fdeaea;stroke:#c43c3c;stroke-width:1.8}
+    .t{font-size:16px;font-weight:bold;fill:#1b1f24}
+    .s{font-size:12.6px;fill:#44546a}
+    .lb{fill:none;stroke:#1f5fa8;stroke-width:2;marker-end:url(#b)}
+    .lr{fill:none;stroke:#c43c3c;stroke-width:2;marker-end:url(#r)}
+  </style>
+  <rect width="1000" height="268" fill="#fff"/>
+  <rect x="352" y="14" width="486" height="150" rx="10" fill="none" stroke="#c9d1da" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text class="s" x="595" y="33" text-anchor="middle">CROSSING: the target is chosen again 30 times per second</text>
+
+  <rect class="st" x="10" y="62" width="130" height="62" rx="12"/>
+  <text class="t" x="75" y="88" text-anchor="middle">APPROACH</text>
+  <text class="s" x="75" y="107" text-anchor="middle">behind the people</text>
+  <rect class="st" x="190" y="62" width="130" height="62" rx="12"/>
+  <text class="t" x="255" y="88" text-anchor="middle">WAITING</text>
+  <text class="s" x="255" y="107" text-anchor="middle">light and cars</text>
+  <rect class="road" x="370" y="62" width="130" height="62" rx="12"/>
+  <text class="t" x="435" y="88" text-anchor="middle">LANE 1</text>
+  <text class="s" x="435" y="107" text-anchor="middle">no stopping</text>
+  <rect class="road" x="540" y="62" width="110" height="62" rx="12"/>
+  <text class="t" x="595" y="88" text-anchor="middle">REFUGE</text>
+  <text class="s" x="595" y="107" text-anchor="middle">if lane 2 is taken</text>
+  <rect class="road" x="690" y="62" width="130" height="62" rx="12"/>
+  <text class="t" x="755" y="88" text-anchor="middle">LANE 2</text>
+  <text class="s" x="755" y="107" text-anchor="middle">no stopping</text>
+  <rect class="st" x="870" y="62" width="120" height="62" rx="12"/>
+  <text class="t" x="930" y="88" text-anchor="middle">DEPARTING</text>
+  <text class="s" x="930" y="107" text-anchor="middle">to goal (0, 6)</text>
+
+  <path class="lb" d="M140,93 H188"/>
+  <path class="lb" d="M320,93 H368"/>
+  <path class="lb" d="M500,93 H538"/>
+  <path class="lb" d="M650,93 H688"/>
+  <path class="lb" d="M820,93 H868"/>
+  <path class="lb" d="M470,62 C520,36 670,36 720,61"/>
+
+  <rect class="bad" x="370" y="196" width="130" height="54" rx="12"/>
+  <text class="t" x="435" y="219" text-anchor="middle">RETREAT</text>
+  <text class="s" x="435" y="237" text-anchor="middle">back to sidewalk</text>
+  <path class="lr" d="M435,124 V194"/>
+  <text class="s" x="446" y="184">car not braking, refuge out of reach</text>
+  <path class="lr" d="M370,223 H75 V126"/>
+  <text class="s" x="90" y="216">try again if the green allows it</text>
+</svg>

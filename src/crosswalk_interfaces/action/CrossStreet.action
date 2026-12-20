@@ -1,13 +1,13 @@
-# Przejedź przez ulicę do punktu target (ramka world).
+# Cross the street to the point target (world frame).
 geometry_msgs/Point target
-float32 timeout         # [s] limit czasu, 0 = bez limitu
+float32 timeout         # [s] time limit, 0 = none
 ---
 bool success
 string message
-float32 wait_time       # [s] czekanie na wjazd
-float32 crossing_time   # [s] od wjazdu do opuszczenia jezdni
-uint32 retreats         # ile razy robot wycofał się na chodnik
-bool used_refuge        # czy zatrzymał się między pasami
+float32 wait_time       # [s] waiting to enter the road
+float32 crossing_time   # [s] from entering to leaving the road
+uint32 retreats         # how many times the robot retreated to the sidewalk
+bool used_refuge        # whether it stopped between the lanes
 ---
 string state
 string light

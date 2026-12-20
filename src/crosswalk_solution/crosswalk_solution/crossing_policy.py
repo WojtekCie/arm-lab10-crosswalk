@@ -1,9 +1,9 @@
-"""Decyzje na jezdni: przejedź / stań w azylu między pasami / wycofaj się. Bez ROS-a.
+"""Decisions on the road: go / stop in the refuge between the lanes / retreat. No ROS here.
 
-Ruch robota po jezdni to w przybliżeniu ruch po prostej (oś y), dlatego każdą z trzech
-możliwości sprawdzam krótką symulacją w przód: robot jedzie z ograniczeniami przyspieszenia
-do wybranego celu, a samochody zajmują swoje pasy w policzonych wcześniej przedziałach czasu.
-Cel jest bezpieczny, jeśli robot nigdy nie jest w pasie wtedy, gdy jest w nim auto.
+On the road the robot moves roughly along a straight line (the y axis), so each of the three
+options is checked with a short forward simulation: the robot drives to the chosen target with
+limited acceleration, while cars occupy their lanes during time intervals computed beforehand.
+A target is safe if the robot is never in a lane at the same time as a car.
 """
 
 import math
@@ -14,46 +14,46 @@ from . import street
 
 @dataclass
 class Params:
-    half_length: float = 0.36        # robot z kołami: 0.72 x 0.64 m
+    half_length: float = 0.36        # robot with wheels: 0.72 x 0.64 m
     half_width: float = 0.32
     v_max: float = 1.6               # [m/s]
-    accel: float = 1.5               # [m/s^2] w przód (limit napędu)
-    decel: float = 3.0               # [m/s^2] hamowanie i rozpędzanie do tyłu
-    latency: float = 0.25            # [s] lidar + obliczenia + reakcja napędu
-    queue_x: float = 0.0             # miejsce czekania: za pieszymi, krawężnik zostaje wolny
+    accel: float = 1.5               # [m/s^2] forward (drive limit)
+    decel: float = 3.0               # [m/s^2] braking and accelerating backwards
+    latency: float = 0.25            # [s] lidar + computation + drive response
+    queue_x: float = 0.0             # waiting spot: behind the pedestrians, the curb stays free
     queue_y: float = -5.0
-    wait_y: float = -3.9             # dokąd cofa się z jezdni: pas jest już wolny
-    refuge_y: float = 0.0            # azyl: środek jezdni
-    exit_y: float = 4.2              # za jezdnią
-    lane_half: float = 1.15 + 0.36 + 0.08   # pół auta + pół robota + margines
-    margin_front: float = 0.4        # [m] zapas przed autem
-    margin_time: float = 0.15        # [s] zapas z obu stron przejazdu
-    hidden_speed: float = 14.0       # [m/s] auto, które może wyjechać zza zasłony
-    easy_brake: float = 3.0          # [m/s^2] tyle hamuje uważny kierowca
-    age_min: float = 0.3             # [s] wjazd: wiek zielonego od...
-    age_max: float = 10.0            # ...do (ciągłe zielone trwa 12 s)
+    wait_y: float = -3.9             # where it retreats to: the lane is clear there
+    refuge_y: float = 0.0            # refuge: the middle of the road
+    exit_y: float = 4.2              # past the road
+    lane_half: float = 1.15 + 0.36 + 0.08   # half a car + half the robot + margin
+    margin_front: float = 0.4        # [m] margin in front of a car
+    margin_time: float = 0.15        # [s] margin on both sides of the interval
+    hidden_speed: float = 14.0       # [m/s] a car that may come out from behind an obstruction
+    easy_brake: float = 3.0          # [m/s^2] how hard an attentive driver brakes
+    age_min: float = 0.3             # [s] entry: age of green from...
+    age_max: float = 10.0            # ...to (steady green lasts 12 s)
 
 
 @dataclass
 class Threat:
-    """Samochód zajmie pas `lane` na wysokości robota od chwili t_in do t_out [s]."""
+    """A car occupies lane `lane` at the robot's position from t_in to t_out [s]."""
     lane: int
     t_in: float
     t_out: float
 
 
 def car_threats(cars, robot_x, robot_y, delay, p):
-    """cars: obiekty z polami lane, front, rear, speed, speed_std, accel, hits.
+    """cars: objects with fields lane, front, rear, speed, speed_std, accel, hits.
 
-    Auto, które ustępuje, pomijam tylko na pasie, na którym robot już jest. Na pas, na który
-    dopiero ma wjechać, musi zdążyć także wtedy, gdy kierowca znowu przyspieszy (np. hamował
-    dla pieszego, a nie przed światłem).
+    A yielding car is ignored only on a lane the robot is already in. For a lane it has yet to
+    enter, the robot must make it even if the driver speeds up again (e.g. they braked for a
+    pedestrian and not for the light).
     """
     threats = []
     for c in cars:
         s_robot = street.LANE_DIR[c.lane] * robot_x
         if c.hits < 3:
-            fast, slow = (16.0, 6.0) if c.front < -15.0 else (12.0, 3.0)   # prędkość jeszcze nieznana
+            fast, slow = (16.0, 6.0) if c.front < -15.0 else (12.0, 3.0)   # speed not known yet
         else:
             fast, slow = c.speed + min(1.5, c.speed_std), max(0.5, c.speed - min(1.5, c.speed_std))
         front = c.front + c.speed * delay
@@ -61,12 +61,12 @@ def car_threats(cars, robot_x, robot_y, delay, p):
         yielding = standing or (c.hits >= 5 and is_yielding(c, p))
         if yielding:
             entered = robot_y > street.LANE_Y[c.lane] - p.lane_half
-            if entered or (c.speed < 1.5 and c.front < -4.0):       # -5 to linia zatrzymania
+            if entered or (c.speed < 1.5 and c.front < -4.0):       # -5 is the stop line
                 continue
         rear = min(c.rear, c.front - 4.6) + c.speed * delay
         room = s_robot - p.half_width - p.margin_front - front
         t_in = room / max(fast, 0.5)
-        if yielding and room > 0:                           # zaraz znowu przyspieszy, 2 m/s^2
+        if yielding and room > 0:                           # about to speed up again, 2 m/s^2
             t_in = (math.sqrt(c.speed ** 2 + 4.0 * room) - c.speed) / 2.0
         t_out = (s_robot + p.half_width + 0.3 - rear) / slow
         if t_out > 0:
@@ -75,7 +75,7 @@ def car_threats(cars, robot_x, robot_y, delay, p):
 
 
 def is_yielding(car, p):
-    """Auto hamuje tak, że stanie przed linią bez gwałtownego hamowania."""
+    """The car is braking so that it will stop before the line without braking hard."""
     room = street.STOP_LINE + 0.3 - car.front
     if room <= 0.0:
         return False
@@ -83,23 +83,23 @@ def is_yielding(car, p):
     return need < p.easy_brake and -car.accel > 0.5 * need
 
 
-# ------------------------------------------------------------------ ruch robota
+# ------------------------------------------------------------------ robot motion
 def _step(y, v, v_target, dt, p):
     v += max(-p.decel * dt, min(p.accel * dt, v_target - v))
     return y + v * dt, v
 
 
 def speed_to(y, v_max, goal, p):
-    """Prędkość, z którą da się jeszcze zatrzymać w punkcie goal."""
+    """Speed from which the robot can still stop at goal."""
     d = goal - y
     if abs(d) < 0.02:
         return 0.0
-    brake = p.decel if d > 0 else p.accel       # hamowanie jazdy do tyłu to przyspieszanie w przód
+    brake = p.decel if d > 0 else p.accel       # braking while reversing is accelerating forward
     return math.copysign(min(v_max, math.sqrt(2 * 0.7 * brake * abs(d))), d)
 
 
 def reaches_safely(y, v, goal, threats, p, v_max=None, dt=0.05, horizon=9.0):
-    """Czy jazda do goal (i postój tam) nie przecina się z żadnym autem."""
+    """Whether driving to goal (and standing there) avoids every car."""
     v_max = p.v_max if v_max is None else max(0.4, v_max)
     t = 0.0
     while t < horizon:
@@ -119,7 +119,7 @@ def reaches_safely(y, v, goal, threats, p, v_max=None, dt=0.05, horizon=9.0):
 
 
 def escape(y, v, lane, p, dt=0.05):
-    """Najszybsze opuszczenie pasa: (czas, kierunek +1 przód / -1 tył)."""
+    """Fastest way out of a lane: (time, direction +1 forward / -1 back)."""
     lo, hi = street.LANE_Y[lane] - p.lane_half, street.LANE_Y[lane] + p.lane_half
     if y <= lo or y >= hi:
         return 0.0, 1
@@ -134,7 +134,7 @@ def escape(y, v, lane, p, dt=0.05):
 
 
 def escape_exists(y, v, visible, p):
-    """Czy zdążę opuścić pas, jeśli zza granicy widoczności wyjedzie rozpędzone auto."""
+    """Whether the robot can leave the lane if a fast car appears from beyond the visible range."""
     a, b, t = y, v, 0.0
     while t < p.latency + 0.1:
         a, b = _step(a, b, p.v_max, 0.05, p)
@@ -146,12 +146,12 @@ def escape_exists(y, v, visible, p):
     return True
 
 
-# ------------------------------------------------------------------- decyzje
-GO, REFUGE, BACK = 'JEDŹ', 'AZYL', 'WYCOFAJ'
+# ------------------------------------------------------------------- decisions
+GO, REFUGE, BACK = 'GO', 'REFUGE', 'RETREAT'
 
 
 def may_enter(y, v, light, age, threats, visible, p):
-    """Wjazd na jezdnię: pewne ciągłe zielone, zapas czasu i droga do końca albo do azylu."""
+    """Entering the road: certain steady green, enough time, and a safe way across or to the refuge."""
     if light != 'GREEN' or age is None:
         return False
     if age[0] < p.age_min or age[1] > p.age_max:
@@ -163,7 +163,7 @@ def may_enter(y, v, light, age, threats, visible, p):
 
 
 def decide(y, v, threats, visible, p, v_max=None):
-    """Cel jazdy po jezdni: (tryb, cel y). Kolejność prób = kolejność preferencji."""
+    """Target on the road: (maneuver, target y). Order of checks = order of preference."""
     seen = escape_exists(y, v, visible, p)
     if seen and reaches_safely(y, v, p.exit_y, threats, p, v_max):
         return GO, p.exit_y
@@ -173,7 +173,7 @@ def decide(y, v, threats, visible, p, v_max=None):
         return BACK, p.wait_y
     if y >= p.refuge_y - 0.15 and reaches_safely(y, v, p.refuge_y, threats, p):
         return REFUGE, p.refuge_y
-    # nic nie jest w pełni bezpieczne: najkrótsza droga poza pas
+    # nothing is fully safe: take the shortest way out of the lane
     if abs(y - p.refuge_y) <= 0.2:
         return REFUGE, p.refuge_y
     lane = 0 if y < 0 else 1
@@ -183,9 +183,9 @@ def decide(y, v, threats, visible, p, v_max=None):
 
 
 def cars_start_threats(age, p):
-    """Przewidywane zielone dla aut: przez ten czas oba pasy traktuję jako zajęte."""
+    """Expected green for cars: both lanes count as occupied during that time."""
     if age is None:
         return []
-    start = street.CARS_START + 1.0 - age[1]    # 1 s: rozpędzenie od linii do przejścia
+    start = street.CARS_START + 1.0 - age[1]    # 1 s: from the stop line to the crossing
     end = street.CARS_STOP - age[0]
     return [Threat(lane, max(0.0, start), end) for lane in (0, 1)] if end > 0 else []

@@ -1,102 +1,105 @@
-# Lab 10 – Robot kurierski na przejściu dla pieszych
+# Lab 10 – Delivery robot at a pedestrian crossing
 
 ![Demo](media/demo.gif)
 
-Auto jedzie 45 km/h na czerwonym. Robot zauważył je w trakcie przejazdu, zatrzymał się między pasami i puścił je przodem. [Pełny film (mp4)](media/demo.mp4)
+A car drives through a red light at 45 km/h. The robot notices it while crossing, stops between the lanes and lets it pass. [Full video (mp4)](media/demo.mp4)
 
-Robot w symulacji [`arm_crosswalk_sim`](https://github.com/kamilmlodzikowski/arm_crosswalk_sim) (ROS 2 Jazzy, Gazebo
-Harmonic) przechodzi przez ulicę z sygnalizacją. Sam rozpoznaje światła z kamery, śledzi pieszych i auta lidarem,
-a gdy ktoś jedzie na czerwonym, zatrzymuje się między pasami albo wycofuje na chodnik.
+In the [`arm_crosswalk_sim`](https://github.com/kamilmlodzikowski/arm_crosswalk_sim) simulation (ROS 2 Jazzy, Gazebo
+Harmonic) the robot crosses a street with traffic lights. It recognizes the light with its camera, tracks pedestrians and
+cars with a lidar, and when someone runs a red light it stops between the lanes or retreats to the sidewalk.
 
-**Raport:** [`raport/raport.pdf`](raport/raport.pdf)
+**Report:** [`report/report.pdf`](report/report.pdf) · short version, 3 pages: [`report/report_short.pdf`](report/report_short.pdf) · [Polish versions](report/pl)
 
-## Wyniki
+## Results
 
-| Scenariusz | Udane | Potrącony przez auto | Dotknął pieszego na jezdni | Kontakt z pieszym na chodniku | Auta na czerwonym | Przejazdy z azylem | Wycofania | Średni czas [s] |
+| Scenario | Successful | Hit by a car | Touched a pedestrian on the road | Contact with a pedestrian on the sidewalk | Red-light runners | Runs using the refuge | Retreats | Mean time [s] |
 |---|---|---|---|---|---|---|---|---|
 | `easy` | 20 / 20 | 0 | 0 | 0 | 0 | 5 | 0 | 46 |
 | `default` | 51 / 52 | 0 | 0 | 1 | 24 | 7 | 1 | 51 |
 | `hard` | 87 / 92 | 0 | 0 | 2 | 91 | 26 | 7 | 67 |
 | `runner_test` | 52 / 52 | 0 | 0 | 0 | 53 | 13 | 3 | 35 |
-| **razem** | 210 / 216 | 0 | 0 | 3 | 168 | 51 | 11 | 53 |
+| **total** | 210 / 216 | 0 | 0 | 3 | 168 | 51 | 11 | 53 |
 
-Żadne auto nie potrąciło robota, choć 168 razy ktoś przejechał na czerwonym. W nieudanych przejazdach robot nie zmieścił się w limicie czasu
-(najpewniej dlatego, że w tłumie brał zasłoniętą lampę za migającą) albo na chodniku dotknął go pieszy. Dla porównania wersja „zielone, więc jedź” została potrącona w 11 z 30 przejazdów `runner_test`.
-Serie i ziarna losowe opisuje [`wyniki/README.md`](wyniki/README.md).
+No car hit the robot, although cars ran the red light 168 times. In the failed runs the robot exceeded the time limit
+(most likely because in a crowd it took a covered lamp for a blinking one) or was touched by a pedestrian on the sidewalk.
+For comparison, the "green, so go" version was hit in 11 of 30 `runner_test` runs.
+The series and random seeds are described in [`results/README.md`](results/README.md).
 
-![Kolizje w trzech wersjach programu](raport/img/kolizje.svg)
+![Collisions in three versions of the program](report/img/collisions.svg)
 
-## Uruchomienie
+## Running it
 
-Wymagania: Docker i obraz `arm/lab10` z laboratorium
-([LabARM/Lab10-Problem2](https://github.com/kamilmlodzikowski/LabARM/tree/main/Lab10-Problem2), skrypt `arm_10_build.sh`).
-Karta NVIDIA jest używana, jeśli działa w Dockerze. W przeciwnym razie skrypty biorą kartę zintegrowaną.
+Requirements: Docker and the `arm/lab10` image from the course
+([LabARM/Lab10-Problem2](https://github.com/kamilmlodzikowski/LabARM/tree/main/Lab10-Problem2), script `arm_10_build.sh`).
+An NVIDIA card is used if it works in Docker. Otherwise the scripts use the integrated one.
 
 ```bash
-./docker/build.sh            # obraz arm/lab10-solution: lab10 + robot_localization, scikit-learn
-./docker/colcon.sh           # budowanie pakietów i testy jednostkowe
-./docker/demo.sh hard        # pokaz na żywo: Gazebo + RViz + przejazd
-./docker/evaluate.sh proba hard 10      # 10 przejazdów bez okien, wyniki w wyniki/
+./docker/build.sh            # image arm/lab10-solution: lab10 + robot_localization, scikit-learn
+./docker/colcon.sh           # build the packages and run the unit tests
+./docker/demo.sh hard        # live demo: Gazebo + RViz + a crossing
+./docker/evaluate.sh trial hard 10      # 10 runs without windows, output in results/
 ```
 
-W istniejącym środowisku ROS 2 Jazzy z symulatorem wystarczy skopiować `src/` do workspace'u, zbudować i uruchomić:
+In an existing ROS 2 Jazzy environment with the simulator, copy `src/` to the workspace, build it and run:
 
 ```bash
 ros2 launch crosswalk_sim sim.launch.py
 ros2 launch crosswalk_solution solution.launch.py autostart:=true
 ```
 
-Cel można też wysłać ręcznie:
+The goal can also be sent by hand:
 
 ```bash
 ros2 action send_goal /cross_street crosswalk_interfaces/action/CrossStreet "{target: {x: 0.0, y: 6.0}}" --feedback
 ```
 
-## Jak to działa
+## How it works
 
-![Node'y i topici](raport/img/architektura.svg)
+![Nodes and topics](report/img/architecture.svg)
 
-| Node | Rola |
+| Node | Role |
 |---|---|
-| `ekf_node` (`robot_localization`) | poza robota z kół i IMU |
-| `traffic_light_node` | rzutuje lampy z mapy na obraz, sprawdza kolor w wycinku, wykrywa miganie i liczy wiek zielonego |
-| `object_tracker_node` | śledzi pieszych i auta w chmurze punktów, podaje zasięg widoczności pasów |
-| `crossing_server` | serwer akcji `/cross_street`: decyzje „jedź / azyl / wycofaj się”, omijanie pieszych, `/cmd_vel` |
-| `evaluator` | tylko pomiar: jedyny czyta `/debug/` i nie przekazuje niczego robotowi |
+| `ekf_node` (`robot_localization`) | robot pose from the wheels and the IMU |
+| `traffic_light_node` | projects the lamps from the map into the image, checks the color in the crop, detects blinking and measures the age of green |
+| `object_tracker_node` | tracks pedestrians and cars in the point cloud, reports how far each lane is visible |
+| `crossing_server` | action server `/cross_street`: "go / refuge / retreat" decisions, pedestrian avoidance, `/cmd_vel` |
+| `evaluator` | measurement only: reads `/debug/` and passes nothing to the robot |
 
-Logika jest oddzielona od ROS-a (`light_logic.py`, `tracking.py`, `crossing_policy.py`, `pedestrian_avoidance.py`),
-więc testy działają bez symulatora.
+No node of the solution reads `/debug/`. Only the evaluator, the video recorder and the RViz view (street map in the background) do.
 
-Tryby do porównań: `mode:=full` (domyślny), `mode:=look` (sprawdza auta tylko przed wjazdem), `mode:=naive` (zielone, więc jedzie).
+The logic is separate from ROS (`light_logic.py`, `tracking.py`, `crossing_policy.py`, `pedestrian_avoidance.py`),
+so the tests run without the simulator.
 
-## Struktura
+Modes for comparison: `mode:=full` (default), `mode:=look` (checks for cars only before entering), `mode:=naive` (green, so it goes).
+
+## Structure
 
 ```
-src/crosswalk_interfaces/   wiadomości i akcja CrossStreet
-src/crosswalk_solution/     node'y, logika, launch, testy
-src/crosswalk_evaluation/   ewaluator
-docker/                     obraz i skrypty uruchomieniowe
-tools/                      podsumowania, wykresy, nagrywanie i montaż filmu
-wyniki/                     zapis każdego przejazdu (jsonl) i dokładność percepcji
-raport/                     raport (HTML, PDF) i rysunki
+src/crosswalk_interfaces/   messages and the CrossStreet action
+src/crosswalk_solution/     nodes, logic, launch file, tests
+src/crosswalk_evaluation/   evaluator
+docker/                     image and run scripts
+tools/                      summaries, plots, recording and editing the video
+results/                    record of every run (jsonl) and perception accuracy
+report/                     report (HTML, PDF) and figures, Polish versions in pl/
 ```
 
-## Autorzy i podziękowania
+## Credits
 
-**Symulacja:** Kamil Młodzikowski, autor [`arm_crosswalk_sim`](https://github.com/kamilmlodzikowski/arm_crosswalk_sim).
-Projekt działa w tej symulacji. Pochodzą z niej: ulica z sygnalizacją, ruch aut i pieszych, scenariusze, model robota
-z czujnikami oraz sędzia, który wykrywa kolizje i naruszenia. Tego kodu nie ma w repozytorium: obraz Dockera
-z laboratorium pobiera go z repozytorium autora.
+**Simulation:** Kamil Młodzikowski, author of [`arm_crosswalk_sim`](https://github.com/kamilmlodzikowski/arm_crosswalk_sim).
+This project runs in that simulation: the street with its traffic lights, the car and pedestrian traffic, the scenarios, the
+robot model with its sensors, and the referee that detects collisions and violations all come from it. That code is not in
+this repository: the course Docker image downloads it from the author's repository.
 
-**Materiały z zajęć:** projekt powstał jako zadanie Lab 10 z przedmiotu o autonomicznych robotach mobilnych. Treść
-zadania i obraz `arm/lab10`, na którym opiera się `docker/Dockerfile`, pochodzą z materiałów
-[LabARM](https://github.com/kamilmlodzikowski/LabARM/tree/main/Lab10-Problem2) Kamila Młodzikowskiego.
+**Course materials:** the project started as the Lab 10 assignment in a university course on autonomous mobile robots. The
+assignment and the `arm/lab10` image that `docker/Dockerfile` builds on come from the
+[LabARM](https://github.com/kamilmlodzikowski/LabARM/tree/main/Lab10-Problem2) materials by Kamil Młodzikowski.
 
-**Modele 3D:** auta (OpenRobotics) i idący pieszy (Mingfei) z [Gazebo Fuel](https://app.gazebosim.org/), pobierane przez symulację.
+**3D models:** the cars (OpenRobotics) and the walking person (Mingfei) come from [Gazebo Fuel](https://app.gazebosim.org/) and are downloaded by the simulation.
 
-**Otwarte pakiety:** [`robot_localization`](https://github.com/cra-ros-pkg/robot_localization) wyznacza pozę robota,
-OpenCV przetwarza obraz z kamery, a scikit-learn (DBSCAN) i SciPy (przypisanie węgierskie) pomagają śledzić pieszych i auta.
+**Open-source packages:** [`robot_localization`](https://github.com/cra-ros-pkg/robot_localization) estimates the robot pose,
+OpenCV processes the camera image, and scikit-learn (DBSCAN) and SciPy (Hungarian assignment) help track pedestrians and cars.
 
-**Powstało w tym projekcie:** rozpoznawanie świateł, śledzenie pieszych i aut, decyzje na przejściu i omijanie pieszych,
-serwer akcji, ewaluator, skrypty do pomiarów i filmu oraz raport. Licencja [MIT](LICENSE) obejmuje tylko tę część,
-a nie prace wymienionych wyżej autorów.
+**Written for this project:** traffic light recognition, pedestrian and car tracking, crossing decisions and pedestrian
+avoidance, the action server, the evaluator, the measurement and video scripts, and the report. The [MIT](LICENSE) license
+covers this part only, not the work of the authors above.

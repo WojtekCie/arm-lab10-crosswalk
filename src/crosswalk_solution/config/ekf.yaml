@@ -1,5 +1,5 @@
-# robot_localization: prędkość z enkoderów + prędkość kątowa z IMU.
-# Nie publikuje TF, bo odom -> base_footprint publikuje już Gazebo.
+# robot_localization: speed from the wheel encoders + angular speed from the IMU.
+# No TF here, because Gazebo already publishes odom -> base_footprint.
 ekf_filter_node:
   ros__parameters:
     use_sim_time: true

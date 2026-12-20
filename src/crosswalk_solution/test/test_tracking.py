@@ -14,7 +14,7 @@ def person(x, y):
 
 
 def car_front(lane, front):
-    """Przód auta jadącego pasem lane: kilkanaście punktów na zderzaku."""
+    """Front of a car driving in the given lane: a few points on the bumper."""
     d, y = (1, -1.75) if lane == 0 else (-1, 1.75)
     ys = y + np.linspace(-0.9, 0.9, 9)
     return np.stack([np.full(9, d * front) + rng.normal(0, 0.01, 9), ys, np.full(9, 0.6)], axis=1)
@@ -62,6 +62,6 @@ def ranges_with_wall(center_deg, width_deg, dist):
 def test_visible_range():
     free = np.full(900, np.inf)
     assert visible_range(0, SENSOR, math.pi / 2, free, []) > 28
-    # człowiek 2 m od robota, dokładnie na kierunku nadjeżdżających aut (zachód = +90 st. od kursu)
+    # a person 2 m from the robot, exactly towards the oncoming cars (west = +90 deg from the heading)
     blocked = ranges_with_wall(80, 8, 2.0)
     assert visible_range(0, SENSOR, math.pi / 2, blocked, []) < 26

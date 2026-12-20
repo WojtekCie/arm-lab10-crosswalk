@@ -80,3 +80,23 @@ tools/                      podsumowania, wykresy, nagrywanie i montaż filmu
 wyniki/                     zapis każdego przejazdu (jsonl) i dokładność percepcji
 raport/                     raport (HTML, PDF) i rysunki
 ```
+
+## Autorzy i podziękowania
+
+**Symulacja:** Kamil Młodzikowski, autor [`arm_crosswalk_sim`](https://github.com/kamilmlodzikowski/arm_crosswalk_sim).
+Projekt działa w tej symulacji. Pochodzą z niej: ulica z sygnalizacją, ruch aut i pieszych, scenariusze, model robota
+z czujnikami oraz sędzia, który wykrywa kolizje i naruszenia. Tego kodu nie ma w repozytorium: obraz Dockera
+z laboratorium pobiera go z repozytorium autora.
+
+**Materiały z zajęć:** projekt powstał jako zadanie Lab 10 z przedmiotu o autonomicznych robotach mobilnych. Treść
+zadania i obraz `arm/lab10`, na którym opiera się `docker/Dockerfile`, pochodzą z materiałów
+[LabARM](https://github.com/kamilmlodzikowski/LabARM/tree/main/Lab10-Problem2) Kamila Młodzikowskiego.
+
+**Modele 3D:** auta (OpenRobotics) i idący pieszy (Mingfei) z [Gazebo Fuel](https://app.gazebosim.org/), pobierane przez symulację.
+
+**Otwarte pakiety:** [`robot_localization`](https://github.com/cra-ros-pkg/robot_localization) wyznacza pozę robota,
+OpenCV przetwarza obraz z kamery, a scikit-learn (DBSCAN) i SciPy (przypisanie węgierskie) pomagają śledzić pieszych i auta.
+
+**Powstało w tym projekcie:** rozpoznawanie świateł, śledzenie pieszych i aut, decyzje na przejściu i omijanie pieszych,
+serwer akcji, ewaluator, skrypty do pomiarów i filmu oraz raport. Licencja [MIT](LICENSE) obejmuje tylko tę część,
+a nie prace wymienionych wyżej autorów.
